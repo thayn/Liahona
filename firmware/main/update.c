@@ -374,7 +374,8 @@ static void run_update(void)
     mkdir(DIR_, 0775);
     mkdir(DIR_ "/media", 0775);
 
-    int total = 0, done = 0, changed = 0;
+    int total = 0, done = 0, changed = 0, failed = 0;
+    char failed_name[48] = "";
     cJSON *f;
     cJSON_ArrayForEach(f, files) {
         const char *path = cJSON_GetStringValue(cJSON_GetObjectItem(f, "path"));
@@ -403,10 +404,18 @@ static void run_update(void)
         snprintf(t, sizeof(t), "Downloading %d of %d", done + 1, total);
         report(LP_UPD_FILES, 0, (uint8_t)done, (uint8_t)total, t);
         full_url(manager, u, url, sizeof(url));
-        if (!http_get_file(url, local, cJSON_IsNumber(sz) ? (long)sz->valuedouble : -1)) {
-            cJSON_Delete(m); cJSON_Delete(sync); wifi_down();
-            fail(LP_UPE_DOWNLOAD, (uint8_t)done, (uint8_t)total);
-            return;
+        bool got = false;
+        for (int attempt = 0; attempt < 3 && !got; attempt++) {     /* a dropped link usually works next time */
+            if (attempt) { ESP_LOGW(TAG, "retrying %s (%d)", path, attempt + 1); vTaskDelay(pdMS_TO_TICKS(2000 * attempt)); }
+            got = http_get_file(url, local, cJSON_IsNumber(sz) ? (long)sz->valuedouble : -1);
+        }
+        if (!got) {
+            /* skip it and carry on: one bad file shouldn't hold back the rest, or the firmware.
+             * Its rev isn't saved, so the next update tries it again. */
+            ESP_LOGE(TAG, "gave up on %s", path);
+            if (!failed++) strlcpy(failed_name, path, sizeof(failed_name));
+            done++;
+            continue;
         }
         cJSON_DeleteItemFromObject(sync, path);
         cJSON_AddStringToObject(sync, path, rev);
@@ -441,7 +450,13 @@ static void run_update(void)
     }
     cJSON_Delete(m);
     wifi_down();
-    if (changed) {
+    if (failed) {
+        char t[64];
+        const char *nm = strrchr(failed_name, '/') ? strrchr(failed_name, '/') + 1 : failed_name;
+        if (failed == 1) snprintf(t, sizeof(t), "Couldn't get %.40s", nm);
+        else snprintf(t, sizeof(t), "Couldn't get %d files (%.30s...)", failed, nm);
+        report(LP_UPD_FAILED, LP_UPE_DOWNLOAD, (uint8_t)changed, (uint8_t)total, t);
+    } else if (changed) {
         char t[64];
         snprintf(t, sizeof(t), "Updated %d file%s", changed, changed == 1 ? "" : "s");
         report(LP_UPD_DONE, 0, (uint8_t)changed, (uint8_t)total, t);
