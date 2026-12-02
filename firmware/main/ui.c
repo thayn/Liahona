@@ -41,10 +41,10 @@ static lv_obj_t *scr_compass, *scr_test;
 
 
 /* self-test rows */
-enum { R_TOUCH, R_I2C, R_MAG, R_GPS, R_NFC, R_LORA, R_LID, R_LEDS, R_BATT, R_SD, R_AUDIO, R_JOURNEY, R_FW, R_COUNT };
+enum { R_TOUCH, R_I2C, R_MAG, R_GPS, R_NFC, R_LORA, R_LID, R_LEDS, R_BATT, R_SD, R_AUDIO, R_VOL, R_JOURNEY, R_FW, R_COUNT };
 static const char *row_name[R_COUNT] = {
     "Touch", "I2C bus", "Compass", "GPS", "NFC", "LoRa", "Lid switch", "LEDs",
-    "Battery", "SD card", "Speaker", "Journey", "Firmware",
+    "Battery", "SD card", "Speaker", "Volume", "Journey", "Firmware",
 };
 static lv_obj_t *row_dot[R_COUNT], *row_val[R_COUNT];
 
@@ -179,6 +179,13 @@ static void journey_hold_cb(lv_event_t *e)
     ESP_LOGI("ui", "journey restarted from the self-test");
 }
 
+static lv_obj_t *vol_slider, *vol_label;
+static void vol_cb(lv_event_t *e)
+{
+    audio_set_volume(lv_slider_get_value(vol_slider));
+    audio_test_beep();
+}
+
 /* tap the Compass row = calibration screen (ui_cal.c) */
 static void cal_tap_cb(lv_event_t *e) { ui_cal_show(); }
 
@@ -199,7 +206,7 @@ static void build_test(void)
     lv_label_set_text(title, "SELF-TEST");
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 70);
 
-    const int top = 112, step = 30, x_dot = 140, x_name = 165, x_val = 330;
+    const int top = 108, step = 29, x_dot = 140, x_name = 165, x_val = 330;
     for (int i = 0; i < R_COUNT; i++) {
         int y = top + i * step;
         row_dot[i] = lv_obj_create(scr_test);
@@ -219,6 +226,20 @@ static void build_test(void)
         lv_label_set_long_mode(row_val[i], LV_LABEL_LONG_CLIP);
         lv_obj_set_pos(row_val[i], x_val, y);
     }
+
+    /* Volume: a slider in place of the value; saved when you let go, with a beep */
+    lv_obj_add_flag(row_val[R_VOL], LV_OBJ_FLAG_HIDDEN);
+    vol_slider = lv_slider_create(scr_test);
+    lv_slider_set_range(vol_slider, 20, 100);
+    lv_slider_set_value(vol_slider, audio_get_volume(), LV_ANIM_OFF);
+    lv_obj_set_size(vol_slider, 200, 14);
+    lv_obj_set_pos(vol_slider, x_val + 6, top + R_VOL * step + 6);
+    lv_obj_set_ext_click_area(vol_slider, 14);
+    lv_obj_set_style_bg_color(vol_slider, COL_GOLD, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(vol_slider, COL_GOLD, LV_PART_KNOB);
+    lv_obj_add_event_cb(vol_slider, vol_cb, LV_EVENT_RELEASED, NULL);
+    vol_label = make_label(scr_test, &lv_font_montserrat_20, COL_TEXT);
+    lv_obj_set_pos(vol_label, x_val + 222, top + R_VOL * step);
 
     /* tap the LoRa row = send a status report now (only if TX is enabled) */
     lv_obj_add_flag(row_val[R_LORA], LV_OBJ_FLAG_CLICKABLE);
@@ -338,6 +359,11 @@ static void refresh_cb(lv_timer_t *t)
     else snprintf(buf, sizeof(buf), "%s", s.sd == TEST_FAIL ? "FAIL - FAT32 card?" : "...");
     set_row(R_SD, s.sd, buf);
 
+    if (vol_label) {
+        snprintf(buf, sizeof(buf), "%d%%", (int)lv_slider_get_value(vol_slider));
+        lv_label_set_text(vol_label, buf);
+        lv_obj_set_style_bg_color(row_dot[R_VOL], COL_GOLD, 0);
+    }
     set_row(R_AUDIO, s.audio, s.audio == TEST_PASS ? "PASS" : s.audio == TEST_FAIL ? "FAIL" : "press Beep");
 
     if (!s.journey_active) snprintf(buf, sizeof(buf), "none loaded");

@@ -73,6 +73,26 @@ bool ball_jpeg_decode_mem(const uint8_t *jpg, size_t len, ball_jpeg_t *out)
     return true;
 }
 
+bool ball_jpeg_decode_into(const uint8_t *jpg, size_t len, uint8_t *out, size_t cap,
+                           uint32_t *w, uint32_t *h, uint32_t *stride)
+{
+    if (!engine()) return false;
+    jpeg_decode_picture_info_t info;
+    if (jpeg_decoder_get_info(jpg, len, &info) != ESP_OK || !info.width || !info.height) return false;
+    uint32_t aw = 8, ah = 8;
+    if (info.sample_method == JPEG_DOWN_SAMPLING_YUV420) { aw = 16; ah = 16; }
+    else if (info.sample_method == JPEG_DOWN_SAMPLING_YUV422) { aw = 16; ah = 8; }
+    uint32_t pw = up(info.width, aw), ph = up(info.height, ah);
+    if ((size_t)pw * ph * 2 > cap) return false;
+    jpeg_decode_cfg_t dc = { .output_format = JPEG_DECODE_OUT_FORMAT_RGB565,
+                             .rgb_order = JPEG_DEC_RGB_ELEMENT_ORDER_BGR,
+                             .conv_std = JPEG_YUV_RGB_CONV_STD_BT601 };
+    uint32_t got = 0;
+    if (jpeg_decoder_process(s_dec, &dc, jpg, len, out, cap, &got) != ESP_OK || !got) return false;
+    *w = info.width; *h = info.height; *stride = pw * 2;
+    return true;
+}
+
 bool ball_jpeg_load(const char *path, ball_jpeg_t *out)
 {
     memset(out, 0, sizeof(*out));

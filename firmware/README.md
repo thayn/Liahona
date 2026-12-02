@@ -158,6 +158,12 @@ On the self-test page, **hold** the **Journey** row for 3 seconds. The ball goes
 
 To **skip** the current step while testing, tap the Journey row twice within 4 seconds. This works like a leader's Skip.
 
+## Volume
+On the self-test page, drag the **Volume** slider and let go: it beeps at the new level and remembers it. The default is `AUDIO_VOLUME` (85) in board_pins.h.
+
+## Video clips
+Upload the video in the Manager (MP4, MOV or WebM). It also makes the ball copy, `<name>.lmv` plus `<name>.lmv.wav`, and the next update sends it. Clips play full screen on "Watch a clip" tasks, questions with a clip, and briefs with a clip. A tap on the screen does nothing while a clip plays. The clip task offers **Play again** (replays) and **Continue**.
+
 ## Known limits (next milestones)
 - **Compass:** not tilt-compensated, so it reads best with the ball roughly level. Set `MAG_DECLINATION_DEG` in `board_pins.h` for your camp, so GPS bearings and the compass agree.
 - **LoRa:** tested both ways to about 300 m with the stock antennas. Leader text messages are stored but not shown on the journey screen yet.

@@ -1,7 +1,7 @@
 /*
  * Journey engine. See journey.h for the overview.
  *
- * Supported task types: intro, question, true_false, name_that_hymn, audio_clue,
+ * Supported task types: intro, question (with optional clip), clip, true_false, name_that_hymn, audio_clue,
  * checkin, gather_fragments, leader_approve, testimony, scripted_darken, rest.
  * Any other type shows its prompt and waits for a leader (card tap or LoRa unlock),
  * so a journey never gets stuck on something the ball can't judge yet.
@@ -243,6 +243,7 @@ static int task_start_ms(void) { return (int)(num(task_obj(), "start", 0) * 1000
 static void start_stage(int i);
 static void after_travel(void);
 static void begin_task(void);
+static void play_clip(const char *clip);
 static const cJSON *task_travel(void)
 {
     const cJSON *tr = obj(task_obj(), "travel");
@@ -324,15 +325,27 @@ static void start_task(int t)
 static void after_travel(void)
 {
     cJSON *b = obj(task_obj(), "brief");
-    if (!is("scripted_darken") && b && (str(b, "text") || str(b, "ref"))) {
+    if (!is("scripted_darken") && b && (str(b, "text") || str(b, "ref") || str(b, "clip"))) {
         E.phase = PH_TBRIEF;
         E.mode = JV_BRIEF;
         E.deadline = 0;
+        play_clip(str(b, "clip"));
         save();
         bump();
         return;
     }
     begin_task();
+}
+
+static const char *task_clip(void)
+{
+    if (!is("clip") && !is("question")) return NULL;
+    return str(task_obj(), "clip");
+}
+
+static void play_clip(const char *clip)
+{
+    if (clip && clip[0] && E.h.video_play) E.h.video_play(clip);
 }
 
 static void begin_task(void)
@@ -351,6 +364,7 @@ static void begin_task(void)
     if (!limit) limit = (int)num(stage_obj(), "limit", 0);
     set_deadline(limit);
 
+    play_clip(task_clip());
     if (audio_task()) {
         E.audio_len_ms = (int)(num(tk, "play_for", 10) * 1000);
         E.audio_pos_ms = task_start_ms() + E.audio_len_ms;
@@ -375,7 +389,7 @@ static void enter_brief(void)
 {
     E.flash_until = 0;
     cJSON *b = obj(stage_obj(), "brief");
-    if (b && (str(b, "text") || str(b, "ref"))) { E.mode = JV_BRIEF; save(); bump(); }
+    if (b && (str(b, "text") || str(b, "ref") || str(b, "clip"))) { E.mode = JV_BRIEF; play_clip(str(b, "clip")); save(); bump(); }
     else start_task(0);
 }
 
@@ -616,7 +630,7 @@ void journey_continue(void)
     if (!journey_loaded()) return;
     if (E.mode == JV_BRIEF) { if (E.phase == PH_TBRIEF) begin_task(); else start_task(0); return; }
     if (E.mode == JV_ERROR || E.mode == JV_DONE) return;
-    if (E.mode == JV_TASK && (is("intro") || is("audio_clue"))) complete_task();
+    if (E.mode == JV_TASK && (is("intro") || is("audio_clue") || is("clip"))) complete_task();
 }
 
 static int hint_wait(void)
@@ -626,7 +640,7 @@ static int hint_wait(void)
 static bool hint_ready(void) { return now() - E.task_start >= (int64_t)hint_wait() * 1000; }
 static int text_hint_count(void) { return cJSON_GetArraySize(obj(task_obj(), "hints")); }
 static int audio_hint_count(void) { return audio_task() ? (int)num(task_obj(), "audio_hints", 0) : 0; }
-static int replay_count(void) { return audio_task() ? (int)num(task_obj(), "replays", 0) : 0; }
+static int replay_count(void) { return (audio_task() || task_clip()) ? (int)num(task_obj(), "replays", task_clip() ? 1 : 0) : 0; }
 
 void journey_hint(void)
 {
@@ -657,10 +671,12 @@ void journey_hint(void)
 
 void journey_replay(void)
 {
-    if (!journey_loaded() || E.mode != JV_TASK || !audio_task() || !hint_ready()) return;
+    if (!journey_loaded() || E.mode != JV_TASK || !(audio_task() || task_clip())) return;
+    if (!task_clip() && !hint_ready()) return;            /* clips can be replayed straight away */
     if (E.replays_used >= replay_count()) return;
     E.replays_used++;
-    play_window(task_start_ms(), E.audio_len_ms);
+    if (task_clip()) play_clip(task_clip());
+    else play_window(task_start_ms(), E.audio_len_ms);
     bump();
 }
 
@@ -809,7 +825,7 @@ void journey_view(jv_view_t *v)
     v->can_hint = ready && (E.text_hints_used < text_hint_count() || E.audio_hints_used < audio_hint_count());
     copy(v->hint, sizeof(v->hint), E.hint);
     v->audio = audio_task();
-    v->can_replay = v->audio && ready && E.replays_used < replay_count();
+    v->can_replay = ((v->audio && ready) || task_clip()) && E.replays_used < replay_count();
 
     if (!strcmp(type, "intro")) {
         copy(v->heading, sizeof(v->heading), "The Liahona speaks");
@@ -853,6 +869,11 @@ void journey_view(jv_view_t *v)
         copy(v->heading, sizeof(v->heading), "Testimony");
         copy(v->body, sizeof(v->body), prompt ? prompt : "Each of you share something you know is true, then tap your medallion" JOURNEY_TAP_SPOT ".");
         if (!v->status[0]) snprintf(v->status, sizeof(v->status), "%d of %d have shared", E.ntapped, E.nmembers);
+    } else if (!strcmp(type, "clip")) {
+        copy(v->heading, sizeof(v->heading), "Watch");
+        copy(v->body, sizeof(v->body), prompt ? prompt : "");
+        v->can_continue = true;
+        copy(v->continue_label, sizeof(v->continue_label), "Continue");
     } else if (!strcmp(type, "rest")) {
         copy(v->heading, sizeof(v->heading), "Rest");
         snprintf(v->body, sizeof(v->body), "%s", prompt ? prompt : "Rest now.");
