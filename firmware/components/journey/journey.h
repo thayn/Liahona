@@ -76,6 +76,7 @@ bool journey_loaded(void);
 
 /* Events */
 void journey_tick(void);                       /* call ~10 times a second */
+void journey_gps(bool fix, int sats, double lat, double lon);   /* about once a second: arrival by GPS */
 void journey_tag(const char *uid_hex);         /* NFC tap: uppercase hex, no separators */
 void journey_choice(int index);
 void journey_continue(void);

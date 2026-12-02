@@ -153,3 +153,4 @@ void ui_journey_show(void);
 bool ui_journey_is_active_screen(void);
 void ui_show_test(void);                          /* ui.c */
 void ui_show_compass(void);
+bool ui_compass_is_active(void);

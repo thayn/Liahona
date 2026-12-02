@@ -7,6 +7,10 @@
  *  - thin cream spindle   -> north
  *  - gold glowing spindle -> the station (or a marked spot); with no station
  *    it rests on north
+ *  - with a station but no GPS fix the gold spindle rests 30 deg off north, so
+ *    it never looks like a second north needle
+ *  - during a journey's travel task: the task heading, countdown, status and a
+ *    Hint button sit on this screen too (no separate question screen)
  *  - distance in Cinzel ("340 ft", or metres with DISTANCE_IN_FEET 0) with a small caption ("TO MARKED SPOT")
  *
  * All sizes are the concept's 380 px drawing scaled to the 720 px screen.
@@ -20,6 +24,7 @@
 #include "board_pins.h"
 #include "liahona.h"
 #include "ui_fonts.h"
+#include "journey_port.h"
 
 #define W   720
 #define CX  360
@@ -39,8 +44,15 @@
 #define C_MUTED     0xB8AB8F
 #define C_HUB       0xF3D88F
 #define C_HUB_EDGE  0x6B4A1B
+#define C_WARN      0xE07A5F
+#define C_GOOD      0x9BD18B
+
+/* With a station but no fix, the gold spindle sits this far from north. */
+#define NOFIX_OFFSET_DEG 30.0f
 
 static lv_obj_t *s_overlay, *s_lbl_big, *s_lbl_small;
+static lv_obj_t *s_lbl_jhead, *s_lbl_jstat, *s_btn_hint;
+static bool s_journey;           /* journey info is showing */
 static lv_draw_buf_t *s_bg;
 
 /* animated state (degrees, screen angle clockwise from "up") */
@@ -252,8 +264,10 @@ void ui_compass_tick(const liahona_state_t *s)
         snprintf(small, sizeof(small), "TO MARKED SPOT");
     } else {
         /* no station: the gold spindle rests on north (no drifting, which
-         * on the bench looked like the dial was out of step with the spindles) */
-        want = -s_heading;
+         * on the bench looked like the dial was out of step with the spindles).
+         * Station but no fix: rest a little off north so the two needles don't
+         * sit on top of each other and look like one compass. */
+        want = -s_heading + (s->target_set ? NOFIX_OFFSET_DEG : 0.0f);
         if (s->mag == TEST_PASS) snprintf(big, sizeof(big), "%d\xC2\xB0", (int)(s_heading + 0.5f) % 360);
         else snprintf(big, sizeof(big), "--");
         snprintf(small, sizeof(small), s->target_set ? "WAITING FOR GPS" : "NO STATION SET");
@@ -272,6 +286,40 @@ void ui_compass_tick(const liahona_state_t *s)
         lv_obj_invalidate_area(s_overlay, &a);
     }
 }
+
+static void set_text(lv_obj_t *l, const char *t)
+{
+    if (strcmp(lv_label_get_text(l), t)) lv_label_set_text(l, t);
+}
+
+static void hint_cb(lv_event_t *e) { journey_ui_hint(); }
+
+void ui_compass_journey(const jv_view_t *v)
+{
+    if (!s_lbl_jhead) return;
+    s_journey = v != NULL;
+    if (!v) {
+        lv_obj_add_flag(s_lbl_jhead, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(s_lbl_jstat, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(s_btn_hint, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    char head[96];
+    if (v->countdown_s >= 0) snprintf(head, sizeof(head), "%s  %d:%02d", v->heading, v->countdown_s / 60, v->countdown_s % 60);
+    else snprintf(head, sizeof(head), "%s", v->heading);
+    set_text(s_lbl_jhead, head);
+    const char *st = v->status[0] ? v->status : v->hint;   /* a flash first, else the last hint */
+    set_text(s_lbl_jstat, st);
+    lv_obj_set_style_text_color(s_lbl_jstat, lv_color_hex(
+        !v->status[0] ? C_CREAM :
+        strstr(v->status, "Not") || strstr(v->status, "ran out") ? C_WARN :
+        strstr(v->status, "arrived") || strstr(v->status, "Found") ? C_GOOD : C_GLOW), 0);
+    lv_obj_remove_flag(s_lbl_jhead, LV_OBJ_FLAG_HIDDEN);
+    if (st[0]) lv_obj_remove_flag(s_lbl_jstat, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(s_lbl_jstat, LV_OBJ_FLAG_HIDDEN);
+    if (v->can_hint) lv_obj_remove_flag(s_btn_hint, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(s_btn_hint, LV_OBJ_FLAG_HIDDEN);
+}
+
+bool ui_compass_in_journey(void) { return s_journey; }
 
 void ui_compass_build(lv_obj_t *scr)
 {
@@ -303,4 +351,38 @@ void ui_compass_build(lv_obj_t *scr)
     lv_obj_set_pos(s_overlay, 0, 0);
     lv_obj_remove_flag(s_overlay, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(s_overlay, draw_cb, LV_EVENT_DRAW_MAIN_END, NULL);
+
+    /* journey info, above the overlay so it reads over the needles */
+    s_lbl_jhead = lv_label_create(scr);
+    lv_obj_set_style_text_font(s_lbl_jhead, &font_cinzel_30, 0);
+    lv_obj_set_style_text_color(s_lbl_jhead, lv_color_hex(C_GLOW), 0);
+    lv_label_set_text(s_lbl_jhead, "");
+    lv_obj_align(s_lbl_jhead, LV_ALIGN_CENTER, 0, -150);
+
+    s_lbl_jstat = lv_label_create(scr);
+    lv_obj_set_style_text_font(s_lbl_jstat, &font_inter_22, 0);
+    lv_obj_set_width(s_lbl_jstat, 400);
+    lv_obj_set_style_text_align(s_lbl_jstat, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(s_lbl_jstat, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_bg_color(s_lbl_jstat, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(s_lbl_jstat, LV_OPA_60, 0);
+    lv_obj_set_style_radius(s_lbl_jstat, 10, 0);
+    lv_obj_set_style_pad_all(s_lbl_jstat, 6, 0);
+    lv_label_set_text(s_lbl_jstat, "");
+    lv_obj_align(s_lbl_jstat, LV_ALIGN_TOP_MID, 0, 230);
+
+    s_btn_hint = lv_button_create(scr);
+    lv_obj_set_size(s_btn_hint, 140, 52);
+    lv_obj_set_style_bg_color(s_btn_hint, lv_color_hex(0x2A1E10), 0);
+    lv_obj_set_style_border_color(s_btn_hint, lv_color_hex(C_GLOW), 0);
+    lv_obj_set_style_border_width(s_btn_hint, 2, 0);
+    lv_obj_set_style_radius(s_btn_hint, 26, 0);
+    lv_obj_t *t = lv_label_create(s_btn_hint);
+    lv_obj_set_style_text_font(t, &font_inter_22, 0);
+    lv_obj_set_style_text_color(t, lv_color_hex(C_CREAM), 0);
+    lv_label_set_text(t, "Hint");
+    lv_obj_center(t);
+    lv_obj_align(s_btn_hint, LV_ALIGN_CENTER, 0, 224);
+    lv_obj_add_event_cb(s_btn_hint, hint_cb, LV_EVENT_CLICKED, NULL);
+    ui_compass_journey(NULL);
 }

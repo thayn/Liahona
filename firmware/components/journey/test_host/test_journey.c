@@ -218,6 +218,19 @@ int main(int argc, char **argv)
         CHECK(V.mode == JV_TASK && !strcmp(V.kind, "checkin") && !V.has_target && !strstr(V.body, "Gate"));
         journey_leader(2, 0); view();                                 /* leader Skip skips the walk only */
         CHECK(V.mode == JV_TASK && !strcmp(V.kind, "intro") && strstr(V.body, "Second"));
+
+        /* arriving by GPS: three good readings inside the circle count as the tag */
+        saved_stage = -1;
+        CHECK(journey_load(tj, rj, 1, &h, err, sizeof err) == 0);
+        view(); CHECK(V.mode == JV_TASK && !strcmp(V.kind, "checkin"));
+        journey_gps(true, 6, 47.8003, -122.3); journey_gps(true, 6, 47.8003, -122.3); journey_gps(true, 6, 47.8003, -122.3);
+        view(); CHECK(V.mode == JV_TASK && !strcmp(V.kind, "checkin"));          /* 33 m away: not yet */
+        journey_gps(true, 6, 47.80003, -122.3); journey_gps(false, 0, 47.8, -122.3); journey_gps(true, 6, 47.8, -122.3);
+        view(); CHECK(V.mode == JV_TASK && !strcmp(V.kind, "checkin"));          /* a lost fix resets the count */
+        journey_gps(true, 3, 47.8, -122.3); journey_gps(true, 6, 47.80003, -122.30001); journey_gps(true, 6, 47.8, -122.3);
+        view(); CHECK(V.mode == JV_TASK);                                        /* 3 satellites: not trusted */
+        journey_gps(true, 5, 47.8, -122.3); journey_gps(true, 5, 47.8, -122.3); journey_gps(true, 5, 47.8, -122.3);
+        view(); CHECK(V.mode == JV_BRIEF && strstr(V.status, "arrived"));
     }
 
     free(jj); free(rj);
