@@ -458,10 +458,9 @@ static void run_update(void)
     free(mj);
     apply_networks(m);
 
-    /* send any saved crash logs (and a snapshot of this run) to the Manager */
-    wifi_wait();
-    int nlogs = logbuf_upload(manager, ball_key, ball);
-    if (nlogs) ESP_LOGI(TAG, "%d log(s) sent to the Manager", nlogs);
+    /* Logs go to the Manager LAST now (end of this function). Serial log 2026-12-02:
+     * uploading the ~16 KB log right here stalled, and after that no DNS reply or
+     * download got through for the rest of the update. */
 
     /* which files changed? */
     char *sj = read_text(SYNC_FILE, 64 * 1024);
@@ -532,7 +531,6 @@ static void run_update(void)
     const char *fv = cJSON_GetStringValue(cJSON_GetObjectItem(fw, "version"));
     const char *fu = cJSON_GetStringValue(cJSON_GetObjectItem(fw, "url"));
     if (fv && fu && strcmp(fv, me->version) != 0) {
-        if (failed) { wifi_wait(); logbuf_upload(manager, ball_key, ball); }   /* name the skipped file before restarting */
         full_url(manager, fu, url, sizeof(url));
         char t[64];
         snprintf(t, sizeof(t), "Installing firmware %s...", fv);
@@ -557,9 +555,11 @@ static void run_update(void)
         esp_restart();
     }
     cJSON_Delete(m);
-    /* a file was skipped: send the log now, while still on Wi-Fi, so the Manager's
-     * ball log names it (the Field tab only gets a short radio code) */
-    if (failed) { wifi_wait(); logbuf_upload(manager, ball_key, ball); }
+    /* last of all: crash logs and a snapshot of this run, so the Manager's ball log
+     * shows what happened (the Field tab only gets a short radio code) */
+    wifi_wait();
+    int nlogs = logbuf_upload(manager, ball_key, ball);
+    if (nlogs) ESP_LOGI(TAG, "%d log(s) sent to the Manager", nlogs);
     wifi_down();
     if (failed) {
         char t[64];

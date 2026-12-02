@@ -221,11 +221,20 @@ static bool post_log(const char *manager, const char *key, int ball, const char 
     bool ok = false;
     if (hc) {
         esp_http_client_set_header(hc, "Content-Type", "application/json");
-        esp_http_client_set_post_field(hc, body, strlen(body));
-        if (esp_http_client_perform(hc) == ESP_OK) {
-            int st = esp_http_client_get_status_code(hc);
-            ok = st == 200;
-            if (!ok) ESP_LOGW(TAG, "log upload %s: HTTP %d", name, st);
+        /* written 1 KB at a time: one big burst seemed to stall the Wi-Fi link (2026-12-02) */
+        int len = (int)strlen(body), sent = 0;
+        if (esp_http_client_open(hc, len) == ESP_OK) {
+            while (sent < len) {
+                int w = esp_http_client_write(hc, body + sent, len - sent > 1024 ? 1024 : len - sent);
+                if (w <= 0) break;
+                sent += w;
+            }
+            if (sent == len && esp_http_client_fetch_headers(hc) >= 0) {
+                int st = esp_http_client_get_status_code(hc);
+                ok = st == 200;
+                if (!ok) ESP_LOGW(TAG, "log upload %s: HTTP %d", name, st);
+            } else ESP_LOGW(TAG, "log upload %s: stopped after %d of %d bytes", name, sent, len);
+            esp_http_client_close(hc);
         }
         esp_http_client_cleanup(hc);
     }
