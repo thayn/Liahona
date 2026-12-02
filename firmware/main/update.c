@@ -245,7 +245,7 @@ static bool http_get_file(const char *url, const char *path, long expect)
 }
 
 /* ---------------------------------------------------------------- firmware */
-static char s_ota_why[48];                          /* why the firmware didn't install, for the screen */
+static char s_ota_why[64];                          /* why the firmware didn't install, for the screen */
 static int ota_install(const char *url)
 {
     esp_http_client_config_t hc = { .url = url, .timeout_ms = HTTP_TIMEOUT_MS, .crt_bundle_attach = esp_crt_bundle_attach,
