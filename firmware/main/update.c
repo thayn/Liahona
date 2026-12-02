@@ -104,10 +104,34 @@ static bool write_text(const char *path, const char *text)
 }
 
 /* ---------------------------------------------------------------- Wi-Fi */
+/* Seen 2026-12-02 (next to the router): the first request worked, then
+ * "Software caused connection abort" and nothing else got through: the Wi-Fi
+ * link had dropped and nothing reconnected it. Now drops are logged with the
+ * reason, and while an update is running the ball reconnects by itself. */
+static volatile bool s_keep_up;
 static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
-    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) xEventGroupSetBits(s_wifi_ev, EV_FAIL);
-    if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) xEventGroupSetBits(s_wifi_ev, EV_UP);
+    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+        const wifi_event_sta_disconnected_t *d = data;
+        ESP_LOGW(TAG, "Wi-Fi dropped: reason %d, signal %d dBm%s", d ? d->reason : -1, d ? d->rssi : 0,
+                 s_keep_up ? " - reconnecting" : "");
+        xEventGroupClearBits(s_wifi_ev, EV_UP);
+        xEventGroupSetBits(s_wifi_ev, EV_FAIL);
+        if (s_keep_up) esp_wifi_connect();
+    }
+    if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+        xEventGroupClearBits(s_wifi_ev, EV_FAIL);
+        xEventGroupSetBits(s_wifi_ev, EV_UP);
+        if (s_keep_up) ESP_LOGI(TAG, "Wi-Fi back");
+    }
+}
+
+/* Before each request: if the link dropped, give the reconnect a moment. */
+static void wifi_wait(void)
+{
+    if (!s_wifi_ev || (xEventGroupGetBits(s_wifi_ev) & EV_UP)) return;
+    ESP_LOGW(TAG, "waiting for Wi-Fi to come back...");
+    xEventGroupWaitBits(s_wifi_ev, EV_UP, pdFALSE, pdFALSE, pdMS_TO_TICKS(15000));
 }
 
 static esp_netif_t *s_sta;
@@ -166,14 +190,22 @@ static bool wifi_up(const char *ssid, const char *pass)
     esp_wifi_set_mode(WIFI_MODE_STA);
     esp_wifi_set_config(WIFI_IF_STA, &wc);
     xEventGroupClearBits(s_wifi_ev, EV_UP | EV_FAIL);
+    s_keep_up = false;
     if (esp_wifi_start() != ESP_OK) return false;
+    esp_wifi_set_ps(WIFI_PS_NONE);                 /* no modem sleep during an update: fewer drops */
 
     /* a few tries: phone hotspots often drop the first association */
     for (int attempt = 0; attempt < 4; attempt++) {
         xEventGroupClearBits(s_wifi_ev, EV_UP | EV_FAIL);
         esp_wifi_connect();
         EventBits_t b = xEventGroupWaitBits(s_wifi_ev, EV_UP | EV_FAIL, pdFALSE, pdFALSE, pdMS_TO_TICKS(WIFI_TIMEOUT_MS / 4));
-        if (b & EV_UP) { dns_backups(); return true; }
+        if (b & EV_UP) {
+            dns_backups();
+            wifi_ap_record_t ap;
+            if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) ESP_LOGI(TAG, "on %s, channel %d, signal %d dBm", (char *)ap.ssid, ap.primary, ap.rssi);
+            s_keep_up = true;
+            return true;
+        }
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
     return false;
@@ -181,6 +213,7 @@ static bool wifi_up(const char *ssid, const char *pass)
 
 static void wifi_down(void)
 {
+    s_keep_up = false;
     esp_wifi_disconnect();
     esp_wifi_stop();
 }
@@ -197,6 +230,7 @@ static esp_err_t s_http_err;                        /* why the last open_get fai
 
 static esp_http_client_handle_t open_get(const char *url)
 {
+    wifi_wait();
     s_http_err = ESP_OK;
     esp_http_client_config_t c = {
         .url = url, .timeout_ms = HTTP_TIMEOUT_MS, .crt_bundle_attach = esp_crt_bundle_attach,
@@ -280,6 +314,7 @@ static bool http_get_file(const char *url, const char *path, long expect)
 static char s_ota_why[64];                          /* why the firmware didn't install, for the screen */
 static int ota_install(const char *url)
 {
+    wifi_wait();
     esp_http_client_config_t hc = { .url = url, .timeout_ms = HTTP_TIMEOUT_MS, .crt_bundle_attach = esp_crt_bundle_attach,
                                     .buffer_size = 4096, .buffer_size_tx = 4096, .keep_alive_enable = true };
     esp_https_ota_config_t oc = { .http_config = &hc };
@@ -424,6 +459,7 @@ static void run_update(void)
     apply_networks(m);
 
     /* send any saved crash logs (and a snapshot of this run) to the Manager */
+    wifi_wait();
     int nlogs = logbuf_upload(manager, ball_key, ball);
     if (nlogs) ESP_LOGI(TAG, "%d log(s) sent to the Manager", nlogs);
 
@@ -496,7 +532,7 @@ static void run_update(void)
     const char *fv = cJSON_GetStringValue(cJSON_GetObjectItem(fw, "version"));
     const char *fu = cJSON_GetStringValue(cJSON_GetObjectItem(fw, "url"));
     if (fv && fu && strcmp(fv, me->version) != 0) {
-        if (failed) logbuf_upload(manager, ball_key, ball);   /* name the skipped file before restarting */
+        if (failed) { wifi_wait(); logbuf_upload(manager, ball_key, ball); }   /* name the skipped file before restarting */
         full_url(manager, fu, url, sizeof(url));
         char t[64];
         snprintf(t, sizeof(t), "Installing firmware %s...", fv);
@@ -505,7 +541,7 @@ static void run_update(void)
         if (oe != 0 && !strncmp(s_ota_why, "start", 5)) { dns_public(); vTaskDelay(pdMS_TO_TICKS(2000)); oe = ota_install(url); }
         if (oe != 0) {
             cJSON_Delete(m);
-            logbuf_upload(manager, ball_key, ball);      /* while Wi-Fi is still up */
+            wifi_wait(); logbuf_upload(manager, ball_key, ball);      /* while Wi-Fi is still up */
             wifi_down();
             char why[64];
             snprintf(why, sizeof(why), "Firmware: %.50s", s_ota_why);
@@ -523,7 +559,7 @@ static void run_update(void)
     cJSON_Delete(m);
     /* a file was skipped: send the log now, while still on Wi-Fi, so the Manager's
      * ball log names it (the Field tab only gets a short radio code) */
-    if (failed) logbuf_upload(manager, ball_key, ball);
+    if (failed) { wifi_wait(); logbuf_upload(manager, ball_key, ball); }
     wifi_down();
     if (failed) {
         char t[64];
