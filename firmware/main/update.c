@@ -111,6 +111,7 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
 }
 
 static esp_netif_t *s_sta;
+static bool s_dns_public;                         /* switched to public DNS for this connection */
 
 /* DNS. Seen 2026-12-02: the first lookup of the Manager worked, then every later
  * one failed (getaddrinfo 202) for the rest of the update. So: always keep public
@@ -132,7 +133,6 @@ static void dns_backups(void)
     dns_set(ESP_NETIF_DNS_BACKUP, 1, 1, 1, 1);
     dns_set(ESP_NETIF_DNS_FALLBACK, 8, 8, 8, 8);
 }
-static bool s_dns_public;
 static void dns_public(void)
 {
     if (!s_sta || s_dns_public) return;
