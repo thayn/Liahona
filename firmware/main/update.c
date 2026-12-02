@@ -245,13 +245,15 @@ static bool http_get_file(const char *url, const char *path, long expect)
 }
 
 /* ---------------------------------------------------------------- firmware */
+static char s_ota_why[48];                          /* why the firmware didn't install, for the screen */
 static int ota_install(const char *url)
 {
     esp_http_client_config_t hc = { .url = url, .timeout_ms = HTTP_TIMEOUT_MS, .crt_bundle_attach = esp_crt_bundle_attach,
                                     .buffer_size = 4096, .buffer_size_tx = 4096, .keep_alive_enable = true };
     esp_https_ota_config_t oc = { .http_config = &hc };
     esp_https_ota_handle_t ota = NULL;
-    if (esp_https_ota_begin(&oc, &ota) != ESP_OK) return -1;
+    esp_err_t b = esp_https_ota_begin(&oc, &ota);
+    if (b != ESP_OK) { snprintf(s_ota_why, sizeof(s_ota_why), "start: %.30s", esp_err_to_name(b)); return -1; }
     int total = esp_https_ota_get_image_size(ota), last = -1;
     esp_err_t e;
     while ((e = esp_https_ota_perform(ota)) == ESP_ERR_HTTPS_OTA_IN_PROGRESS) {
@@ -264,8 +266,20 @@ static int ota_install(const char *url)
             report(LP_UPD_FIRMWARE, (uint8_t)pct, 0, 0, t);
         }
     }
-    if (e != ESP_OK || !esp_https_ota_is_complete_data_received(ota)) { esp_https_ota_abort(ota); return -1; }
-    return esp_https_ota_finish(ota) == ESP_OK ? 0 : -1;
+    int got = esp_https_ota_get_image_len_read(ota);
+    if (e != ESP_OK || !esp_https_ota_is_complete_data_received(ota)) {
+        snprintf(s_ota_why, sizeof(s_ota_why), "%.28s at %dK of %dK", e != ESP_OK ? esp_err_to_name(e) : "cut off", got / 1024, total / 1024);
+        ESP_LOGE(TAG, "firmware download: %s", s_ota_why);
+        esp_https_ota_abort(ota);
+        return -1;
+    }
+    esp_err_t f = esp_https_ota_finish(ota);
+    if (f != ESP_OK) {
+        snprintf(s_ota_why, sizeof(s_ota_why), "check: %.30s", esp_err_to_name(f));   /* e.g. image didn't validate */
+        ESP_LOGE(TAG, "firmware install: %s", s_ota_why);
+        return -1;
+    }
+    return 0;
 }
 
 /* ---------------------------------------------------------------- the update */
@@ -454,7 +468,15 @@ static void run_update(void)
         char t[64];
         snprintf(t, sizeof(t), "Installing firmware %s...", fv);
         report(LP_UPD_FIRMWARE, 0, (uint8_t)changed, (uint8_t)total, t);
-        if (ota_install(url) != 0) { cJSON_Delete(m); wifi_down(); fail(LP_UPE_FIRMWARE, (uint8_t)changed, (uint8_t)total); return; }
+        if (ota_install(url) != 0) {
+            cJSON_Delete(m);
+            logbuf_upload(manager, ball_key, ball);      /* while Wi-Fi is still up */
+            wifi_down();
+            char why[64];
+            snprintf(why, sizeof(why), "Firmware: %.50s", s_ota_why);
+            report(LP_UPD_FAILED, LP_UPE_FIRMWARE, (uint8_t)changed, (uint8_t)total, why);
+            return;
+        }
         cJSON_Delete(m);
         wifi_down();
         snprintf(t, sizeof(t), "Firmware %s installed, restarting", fv);
