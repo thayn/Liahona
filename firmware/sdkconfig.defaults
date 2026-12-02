@@ -43,3 +43,10 @@ CONFIG_FREERTOS_USE_TRACE_FACILITY=y
 
 # TLS buffers in PSRAM: the screen, audio and journey tasks leave little internal RAM
 CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+
+# Keep internal RAM free for Wi-Fi. The C6 link (ESP-Hosted) and lwIP need
+# internal, DMA-capable buffers; with ~53 KB left, packets were being lost
+# (2026-12-02: DNS replies and TLS handshakes stalled after the first request).
+# Small allocations go to PSRAM, and a bigger pool stays reserved for DMA/internal.
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=2048
+CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=98304
