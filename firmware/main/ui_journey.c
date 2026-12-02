@@ -123,6 +123,7 @@ static void replay_cb(lv_event_t *e) { journey_ui_replay(); }
 static void compass_cb(lv_event_t *e){ ui_show_compass(); }
 static void long_cb(lv_event_t *e)   { ui_show_test(); }
 
+static bool s_was_travel;
 static void tick_cb(lv_timer_t *t) { ui_journey_tick(); }
 
 /* ---------------------------------------------------------------- build */
@@ -279,7 +280,16 @@ void ui_journey_tick(void)
     show(btn_replay, v.can_replay);
     show(btn_cont, v.can_continue);
     show(row_actions, v.can_hint || v.can_replay || v.can_continue);
-    show(btn_compass, v.has_target);
+    show(btn_compass, false);   /* travel lives on the compass screen now: no switching back and forth */
+
+    /* A travel task with a place to point at is done entirely on the compass
+     * screen: go there when it starts, come back when it ends (arrived by GPS,
+     * tag tapped, skipped...). Other screens (self-test) are left alone. */
+    bool travel = v.mode == JV_TASK && v.has_target;
+    ui_compass_journey(travel ? &v : NULL);
+    if (travel && ui_journey_is_active_screen()) ui_show_compass();
+    else if (!travel && s_was_travel && ui_compass_is_active()) ui_journey_show();
+    s_was_travel = travel;
 }
 
 void ui_journey_show(void)

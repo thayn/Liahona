@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <strings.h>
 #include "cJSON.h"
 #include "journey.h"
@@ -47,6 +48,8 @@ typedef struct {
 
     /* before a task: travel to its place, then its brief (see start_task) */
     int      phase;                 /* PH_RUN, PH_TRAVEL, PH_TBRIEF */
+
+    int      gps_near;              /* consecutive GPS readings inside the arrival circle */
 
     /* task runtime */
     int64_t  task_start;
@@ -303,6 +306,7 @@ static void start_task(int t)
     E.task = t;
     E.mode = JV_TASK;
     E.phase = PH_RUN;
+    E.gps_near = 0;
     E.tag_quiet_until = 0;
     E.hint[0] = 0;
     clear_taps();
@@ -489,6 +493,40 @@ void journey_restart(void)
 }
 
 /* ------------------------------------------------------------------ events */
+/* Arrival by GPS: inside the place's circle (travel "radius", default JOURNEY_GPS_RADIUS m)
+ * for three readings in a row counts the same as tapping its tag. Travel "arrive": "tag"
+ * turns it off for that step. */
+#ifndef JOURNEY_GPS_RADIUS
+#define JOURNEY_GPS_RADIUS 12.0
+#endif
+void journey_gps(bool fix, int sats, double lat, double lon)
+{
+    if (!journey_loaded() || E.mode != JV_TASK) return;
+    const cJSON *tr = NULL;
+    const char *to = NULL;
+    if (E.phase == PH_TRAVEL) { tr = task_travel(); to = str(tr, "to"); }
+    else if (is("checkin")) {
+        tr = obj(task_obj(), "travel");
+        to = str(tr, "to");
+        const cJSON *tags = obj(task_obj(), "tags");
+        if (!to && cJSON_GetArraySize(tags) == 1) to = cJSON_GetArrayItem(tags, 0)->valuestring;
+    }
+    const char *arrive = str(tr, "arrive");
+    if (!to || (arrive && !strcmp(arrive, "tag"))) return;
+    const cJSON *pl = obj(E.places, to);
+    double plat = num(pl, "lat", 1000), plon = num(pl, "lon", 1000);
+    if (plat > 999 || plon > 999 || !fix || sats < 4) { E.gps_near = 0; return; }
+    double rad = 3.14159265358979 / 180.0;
+    double dy = (lat - plat) * 111320.0, dx = (lon - plon) * 111320.0 * cos(plat * rad);
+    double d = sqrt(dx * dx + dy * dy);
+    if (d > num(tr, "radius", JOURNEY_GPS_RADIUS)) { E.gps_near = 0; return; }
+    if (++E.gps_near < 3) return;
+    E.gps_near = 0;
+    flash("You have arrived");
+    if (E.phase == PH_TRAVEL) after_travel();
+    else complete_task();
+}
+
 void journey_tick(void)
 {
     if (!journey_loaded()) return;

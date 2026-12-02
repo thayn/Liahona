@@ -150,14 +150,19 @@ static void journey_task(void *arg)
     uint32_t tap_seen, cmd_seen;
     STATE_LOCK(); tap_seen = g_state.nfc_tap_seq; cmd_seen = g_state.leader_cmd_count; STATE_UNLOCK();
 
+    int gps_div = 0;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(100));
+        bool gps_now = (++gps_div >= 10);           /* GPS arrival is checked once a second */
+        if (gps_now) gps_div = 0;
+        bool fix = false; int sats = 0; double lat = 0, lon = 0;
         if (s_reload) { s_reload = false; load_from_sd(); }
         char uid[24] = "";
         uint8_t cmd = 0, arg8 = 0;
         bool tap = false, got_cmd = false;
         STATE_LOCK();
         if (g_state.nfc_tap_seq != tap_seen) { tap_seen = g_state.nfc_tap_seq; strlcpy(uid, g_state.nfc_tap_uid, sizeof(uid)); tap = true; }
+        if (gps_now) { fix = g_state.gps_fix; sats = g_state.gps_sats; lat = g_state.gps_lat; lon = g_state.gps_lon; }
         if (g_state.leader_cmd_count != cmd_seen) { cmd_seen = g_state.leader_cmd_count; cmd = g_state.leader_cmd; arg8 = g_state.leader_cmd_arg; got_cmd = true; }
         STATE_UNLOCK();
 
@@ -168,6 +173,7 @@ static void journey_task(void *arg)
         LOCK();
         if (tap) { ESP_LOGI(TAG, "tap %s", uid); journey_tag(uid); }
         if (got_cmd && cmd != LP_CMD_DIM && cmd != LP_CMD_RESTORE && cmd != LP_CMD_UPDATE) journey_leader(cmd, arg8);
+        if (gps_now) journey_gps(fix, sats, lat, lon);
         journey_tick();
         jv_view_t v;
         journey_view(&v);

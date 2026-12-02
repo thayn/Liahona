@@ -8,3 +8,8 @@ LV_FONT_DECLARE(font_cinzel_30);       /* Cinzel Regular 30: E S W, titles */
 LV_FONT_DECLARE(font_inter_22);        /* Inter SemiBold 22: small captions */
 
 void ui_compass_build(lv_obj_t *scr);
+
+/* Journey info on the compass screen during a travel task (NULL hides it). */
+#include "journey.h"
+void ui_compass_journey(const jv_view_t *v);
+bool ui_compass_in_journey(void);

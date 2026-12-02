@@ -4,6 +4,6 @@ C = ../../cjson
 test: test_journey
 	./test_journey .
 test_journey: test_journey.c ../journey.c $(C)/cJSON.c
-	gcc -std=c11 -Wall -Wextra -Werror -O1 -I.. -I$(C) -o $@ $^
+	gcc -std=c11 -Wall -Wextra -Werror -O1 -I.. -I$(C) -o $@ $^ -lm
 clean:
 	rm -f test_journey
