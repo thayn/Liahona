@@ -14,6 +14,7 @@
 #include "freertos/queue.h"
 #include "bsp/esp-bsp.h"
 #include "esp_codec_dev.h"
+#include "nvs.h"
 #include "minimp3.h"
 #include "board_pins.h"
 #include "liahona.h"
@@ -34,6 +35,38 @@ typedef struct {
     int  start_ms, dur_ms;
 } audio_req_t;
 
+/* Volume (0-100): set on the self-test page, kept in NVS ("audio"/"vol"). */
+static int s_vol = -1;
+
+int audio_get_volume(void)
+{
+    if (s_vol < 0) {
+        s_vol = AUDIO_VOLUME;
+        nvs_handle_t h;
+        uint8_t v;
+        if (nvs_open("audio", NVS_READONLY, &h) == ESP_OK) {
+            if (nvs_get_u8(h, "vol", &v) == ESP_OK && v <= 100) s_vol = v;
+            nvs_close(h);
+        }
+    }
+    return s_vol;
+}
+
+void audio_set_volume(int v)
+{
+    if (v < 0) v = 0;
+    if (v > 100) v = 100;
+    s_vol = v;
+    if (s_spk && s_rate) esp_codec_dev_set_out_vol(s_spk, v);
+    nvs_handle_t h;
+    if (nvs_open("audio", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u8(h, "vol", (uint8_t)v);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    ESP_LOGI(TAG, "volume %d", v);
+}
+
 static void set_rate(int rate)
 {
     if (rate == s_rate) return;
@@ -41,7 +74,7 @@ static void set_rate(int rate)
     if (s_rate) esp_codec_dev_close(s_spk);
     esp_codec_dev_sample_info_t fs = { .sample_rate = rate, .channel = 1, .bits_per_sample = 16 };
     esp_codec_dev_open(s_spk, &fs);
-    esp_codec_dev_set_out_vol(s_spk, AUDIO_VOLUME);
+    esp_codec_dev_set_out_vol(s_spk, audio_get_volume());
     s_rate = rate;
 }
 

@@ -142,7 +142,9 @@ void audio_test_beep(void);                       /* plays a short tone (non-blo
 void audio_play(const char *file, int start_ms, int dur_ms);   /* media file name or full path */
 void audio_stop(void);
 bool audio_busy(void);
-void audio_tap_sound(void);                       /* short tick, skipped while audio plays */
+void audio_tap_sound(void);
+int  audio_get_volume(void);                      /* 0-100 */
+void audio_set_volume(int v);                     /* applies now and saves */                       /* short tick, skipped while audio plays */
 
 void journey_start(void);                         /* journey_port.c: loads from SD, runs the engine */
 void ui_journey_build(void);                      /* ui_journey.c */

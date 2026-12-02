@@ -23,6 +23,8 @@ static bool load(const char *id, int *s, int *t, int *w) { (void)id; if (saved_s
 static int minutes = 12 * 60;
 static bool local_min(int *m) { *m = minutes; return true; }
 static void leds(int m) { led_mode = m; }
+static int video_plays;
+static void video_play(const char *clip) { (void)clip; video_plays++; }
 
 static char *slurp(const char *path)
 {
@@ -58,7 +60,7 @@ int main(int argc, char **argv)
     snprintf(p1, sizeof p1, "%s/journey.json", dir);
     snprintf(p2, sizeof p2, "%s/roster.json", dir);
     char *jj = slurp(p1), *rj = slurp(p2);
-    jhooks_t h = { now_ms, save, load, audio_play, audio_stop, checkin, local_min, leds };
+    jhooks_t h = { now_ms, save, load, audio_play, audio_stop, checkin, local_min, leds, video_play };
     char err[160];
 
     /* bad file */
@@ -81,8 +83,10 @@ int main(int argc, char **argv)
     CHECK(V.mode == JV_TASK && !strcmp(V.kind, "intro") && V.can_continue);
     journey_continue(); view();
 
-    /* 2. Leave Jerusalem: clip-only brief is skipped; question with a hint, wrong answer darkens */
+    /* 2. Leave Jerusalem: clip-only brief plays the clip, then Begin; question with a hint, wrong answer darkens */
     roll_call();
+    CHECK(V.mode == JV_BRIEF && video_plays == 1);
+    journey_continue(); view();
     CHECK(V.mode == JV_TASK && !strcmp(V.kind, "question") && V.nchoices == 3);
     CHECK(!V.can_hint);
     advance(46); CHECK(V.can_hint);

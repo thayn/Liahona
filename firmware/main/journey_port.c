@@ -17,6 +17,7 @@
 #include "liahona.h"
 #include "journey.h"
 #include "journey_port.h"
+#include "video.h"
 #include "update.h"
 #include "liahona_proto.h"
 
@@ -70,10 +71,13 @@ static bool local_minutes(int *m)
 
 static void leds(int mode) { if (!g_state.dimmed) leds_set_mode(mode); }
 
+static void stop_media(void) { audio_stop(); video_stop(); }
+
 static const jhooks_t HOOKS = {
     .now_ms = now_ms, .save = save, .load = load,
-    .audio_play = audio_play, .audio_stop = audio_stop,
+    .audio_play = audio_play, .audio_stop = stop_media,
     .checkin = checkin, .local_minutes = local_minutes, .leds = leds,
+    .video_play = video_play,
 };
 
 /* ---------------------------------------------------------------- files */
