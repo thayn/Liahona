@@ -114,6 +114,7 @@ S = dict(
     CATCH_T=1.2,             # tongue thickness (radial): thin enough to flex
     CATCH_L=4.0,             # tongue length below the lid seam (8 was too tall: snapped when lifting)
     CATCH_HOOK=0.5,          # hook depth (how far it reaches under the ledge)
+    CATCH_SLOT_GAP=0.6,      # clearance each side of the tongue in the bezel slot (was 0.3: too tight)
     CATCH_PRELOAD=0.1,       # the ledge sits this much low, so the hook pulls the lid down
     LOCPIN_ANGLES=(20.0, 160.0),
     LOCPIN_D=(3.2, 2.2),     # tapered pin: base, tip
@@ -821,7 +822,7 @@ def lid_catch():
 
 def bezel_catch_cut():
     r_in, r_out, zt, h, zh = _catch_geo()
-    w = S["CATCH_W"] + 0.6
+    w = S["CATCH_W"] + 2 * S["CATCH_SLOT_GAP"]
     slot = Pos(0, (r_in - 0.05 + r_out + h + 0.15) / 2, (zt - 0.6 + Z_LID + 1) / 2) * \
         Box(w, r_out + h + 0.15 - (r_in - 0.05), Z_LID + 1 - (zt - 0.6))
     z_ledge = zh + 0.3 - S["CATCH_PRELOAD"]
