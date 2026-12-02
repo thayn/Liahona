@@ -435,6 +435,7 @@ static void run_update(void)
     const char *fv = cJSON_GetStringValue(cJSON_GetObjectItem(fw, "version"));
     const char *fu = cJSON_GetStringValue(cJSON_GetObjectItem(fw, "url"));
     if (fv && fu && strcmp(fv, me->version) != 0) {
+        if (failed) logbuf_upload(manager, ball_key, ball);   /* name the skipped file before restarting */
         full_url(manager, fu, url, sizeof(url));
         char t[64];
         snprintf(t, sizeof(t), "Installing firmware %s...", fv);
@@ -449,6 +450,9 @@ static void run_update(void)
         esp_restart();
     }
     cJSON_Delete(m);
+    /* a file was skipped: send the log now, while still on Wi-Fi, so the Manager's
+     * ball log names it (the Field tab only gets a short radio code) */
+    if (failed) logbuf_upload(manager, ball_key, ball);
     wifi_down();
     if (failed) {
         char t[64];
