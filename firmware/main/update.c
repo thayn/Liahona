@@ -110,6 +110,38 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
     if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) xEventGroupSetBits(s_wifi_ev, EV_UP);
 }
 
+static esp_netif_t *s_sta;
+
+/* DNS. Seen 2026-12-02: the first lookup of the Manager worked, then every later
+ * one failed (getaddrinfo 202) for the rest of the update. So: always keep public
+ * servers as backups, and after a failed connection switch to them outright. */
+static void dns_set(esp_netif_dns_type_t which, uint8_t a, uint8_t b, uint8_t c, uint8_t d)
+{
+    esp_netif_dns_info_t di = { 0 };
+    di.ip.type = ESP_IPADDR_TYPE_V4;
+    di.ip.u_addr.ip4.addr = ESP_IP4TOADDR(a, b, c, d);
+    esp_netif_set_dns_info(s_sta, which, &di);
+}
+static void dns_backups(void)
+{
+    if (!s_sta) return;
+    s_dns_public = false;                          /* each new connection starts with the network's DNS */
+    esp_netif_dns_info_t di;
+    if (esp_netif_get_dns_info(s_sta, ESP_NETIF_DNS_MAIN, &di) == ESP_OK)
+        ESP_LOGI(TAG, "DNS from the network: " IPSTR, IP2STR(&di.ip.u_addr.ip4));
+    dns_set(ESP_NETIF_DNS_BACKUP, 1, 1, 1, 1);
+    dns_set(ESP_NETIF_DNS_FALLBACK, 8, 8, 8, 8);
+}
+static bool s_dns_public;
+static void dns_public(void)
+{
+    if (!s_sta || s_dns_public) return;
+    s_dns_public = true;
+    ESP_LOGW(TAG, "connection failed: using public DNS (8.8.8.8, 1.1.1.1) from here on");
+    dns_set(ESP_NETIF_DNS_MAIN, 8, 8, 8, 8);
+    dns_set(ESP_NETIF_DNS_BACKUP, 1, 1, 1, 1);
+}
+
 static bool wifi_up(const char *ssid, const char *pass)
 {
     static bool inited;
@@ -118,7 +150,7 @@ static bool wifi_up(const char *ssid, const char *pass)
         if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) return false;
         e = esp_event_loop_create_default();
         if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) return false;
-        esp_netif_create_default_wifi_sta();
+        s_sta = esp_netif_create_default_wifi_sta();
         wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
         if (esp_wifi_init(&cfg) != ESP_OK) { ESP_LOGE(TAG, "Wi-Fi didn't start (is the ESP32-C6 answering?)"); return false; }
         esp_wifi_set_storage(WIFI_STORAGE_RAM);
@@ -141,7 +173,7 @@ static bool wifi_up(const char *ssid, const char *pass)
         xEventGroupClearBits(s_wifi_ev, EV_UP | EV_FAIL);
         esp_wifi_connect();
         EventBits_t b = xEventGroupWaitBits(s_wifi_ev, EV_UP | EV_FAIL, pdFALSE, pdFALSE, pdMS_TO_TICKS(WIFI_TIMEOUT_MS / 4));
-        if (b & EV_UP) return true;
+        if (b & EV_UP) { dns_backups(); return true; }
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
     return false;
@@ -363,6 +395,7 @@ static void run_update(void)
             mj = http_get_text(url, 256 * 1024, &status);
             if (status > 0) break;
             ESP_LOGW(TAG, "Manager try %d: %s", attempt + 1, esp_err_to_name(s_http_err));
+            dns_public();
             free(mj); mj = NULL;
             vTaskDelay(pdMS_TO_TICKS(2000 * (attempt + 1)));
         }
@@ -434,7 +467,7 @@ static void run_update(void)
         full_url(manager, u, url, sizeof(url));
         bool got = false;
         for (int attempt = 0; attempt < 3 && !got; attempt++) {     /* a dropped link usually works next time */
-            if (attempt) { ESP_LOGW(TAG, "retrying %s (%d)", path, attempt + 1); vTaskDelay(pdMS_TO_TICKS(2000 * attempt)); }
+            if (attempt) { dns_public(); ESP_LOGW(TAG, "retrying %s (%d)", path, attempt + 1); vTaskDelay(pdMS_TO_TICKS(2000 * attempt)); }
             got = http_get_file(url, local, cJSON_IsNumber(sz) ? (long)sz->valuedouble : -1);
         }
         if (!got) {
@@ -468,7 +501,9 @@ static void run_update(void)
         char t[64];
         snprintf(t, sizeof(t), "Installing firmware %s...", fv);
         report(LP_UPD_FIRMWARE, 0, (uint8_t)changed, (uint8_t)total, t);
-        if (ota_install(url) != 0) {
+        int oe = ota_install(url);
+        if (oe != 0 && !strncmp(s_ota_why, "start", 5)) { dns_public(); vTaskDelay(pdMS_TO_TICKS(2000)); oe = ota_install(url); }
+        if (oe != 0) {
             cJSON_Delete(m);
             logbuf_upload(manager, ball_key, ball);      /* while Wi-Fi is still up */
             wifi_down();
