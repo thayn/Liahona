@@ -234,7 +234,14 @@ static bool http_get_file(const char *url, const char *path, long expect)
     if (ok && expect >= 0 && total != expect) { snprintf(s_get_why, sizeof(s_get_why), "size %ld, expected %ld", total, expect); ESP_LOGW(TAG, "%s: got %ld bytes, expected %ld", path, total, expect); ok = false; }
     if (!ok) { unlink(tmp); ESP_LOGW(TAG, "download failed (%d, %s): %s", status, s_get_why, path); return false; }
     unlink(path);
-    return rename(tmp, path) == 0;
+    if (rename(tmp, path) != 0) {
+        /* e.g. an old copy put on the card by hand that can't be replaced (read-only) */
+        snprintf(s_get_why, sizeof(s_get_why), "SD card: can't replace old file");
+        ESP_LOGW(TAG, "download failed (%s): %s", s_get_why, path);
+        unlink(tmp);
+        return false;
+    }
+    return true;
 }
 
 /* ---------------------------------------------------------------- firmware */
