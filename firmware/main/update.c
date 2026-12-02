@@ -201,12 +201,19 @@ static char *http_get_text(const char *url, size_t max, int *status)
     return buf;
 }
 
+static char s_get_why[64];                          /* why the last file download failed, for the screen */
+
 /* GET into a file on the SD card (temp name, then rename). expect = -1 if unknown. */
 static bool http_get_file(const char *url, const char *path, long expect)
 {
     esp_http_client_handle_t h = open_get(url);
-    if (!h) return false;
+    if (!h) {
+        snprintf(s_get_why, sizeof(s_get_why), "%.24s, RAM %uK", esp_err_to_name(s_http_err),
+                 (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));
+        return false;
+    }
     int status = esp_http_client_get_status_code(h);
+    snprintf(s_get_why, sizeof(s_get_why), "HTTP %d", status);
     bool ok = status == 200;
     char tmp[160];
     snprintf(tmp, sizeof(tmp), "%s.part", path);
@@ -219,13 +226,13 @@ static bool http_get_file(const char *url, const char *path, long expect)
             if (fwrite(chunk, 1, r, f) != (size_t)r) { ok = false; break; }
             total += r;
         }
-        if (r < 0) ok = false;
-        if (fclose(f) != 0) ok = false;
-    } else ok = false;
+        if (r < 0) { ok = false; snprintf(s_get_why, sizeof(s_get_why), "cut off after %ld bytes", total); }
+        if (fclose(f) != 0) { ok = false; snprintf(s_get_why, sizeof(s_get_why), "SD card write failed"); }
+    } else if (ok) { ok = false; snprintf(s_get_why, sizeof(s_get_why), "SD card: can't create file"); }
     esp_http_client_close(h);
     esp_http_client_cleanup(h);
-    if (ok && expect >= 0 && total != expect) { ESP_LOGW(TAG, "%s: got %ld bytes, expected %ld", path, total, expect); ok = false; }
-    if (!ok) { unlink(tmp); ESP_LOGW(TAG, "download failed (%d): %s", status, path); return false; }
+    if (ok && expect >= 0 && total != expect) { snprintf(s_get_why, sizeof(s_get_why), "size %ld, expected %ld", total, expect); ESP_LOGW(TAG, "%s: got %ld bytes, expected %ld", path, total, expect); ok = false; }
+    if (!ok) { unlink(tmp); ESP_LOGW(TAG, "download failed (%d, %s): %s", status, s_get_why, path); return false; }
     unlink(path);
     return rename(tmp, path) == 0;
 }
@@ -375,7 +382,7 @@ static void run_update(void)
     mkdir(DIR_ "/media", 0775);
 
     int total = 0, done = 0, changed = 0, failed = 0;
-    char failed_name[48] = "";
+    char failed_name[48] = "", failed_why[64] = "";
     cJSON *f;
     cJSON_ArrayForEach(f, files) {
         const char *path = cJSON_GetStringValue(cJSON_GetObjectItem(f, "path"));
@@ -413,7 +420,7 @@ static void run_update(void)
             /* skip it and carry on: one bad file shouldn't hold back the rest, or the firmware.
              * Its rev isn't saved, so the next update tries it again. */
             ESP_LOGE(TAG, "gave up on %s", path);
-            if (!failed++) strlcpy(failed_name, path, sizeof(failed_name));
+            if (!failed++) { strlcpy(failed_name, path, sizeof(failed_name)); strlcpy(failed_why, s_get_why, sizeof(failed_why)); }
             done++;
             continue;
         }
@@ -457,8 +464,8 @@ static void run_update(void)
     if (failed) {
         char t[64];
         const char *nm = strrchr(failed_name, '/') ? strrchr(failed_name, '/') + 1 : failed_name;
-        if (failed == 1) snprintf(t, sizeof(t), "Couldn't get %.40s", nm);
-        else snprintf(t, sizeof(t), "Couldn't get %d files (%.30s...)", failed, nm);
+        if (failed == 1) snprintf(t, sizeof(t), "Couldn't get %.20s: %.28s", nm, failed_why);
+        else snprintf(t, sizeof(t), "Couldn't get %d files: %.28s", failed, failed_why);
         report(LP_UPD_FAILED, LP_UPE_DOWNLOAD, (uint8_t)changed, (uint8_t)total, t);
     } else if (changed) {
         char t[64];
