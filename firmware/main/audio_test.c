@@ -8,6 +8,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include "esp_timer.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -173,13 +174,21 @@ static void play_wav(FILE *f, int start_ms, int dur_ms)
 
     static int16_t in[1024 * 2], mono[1024];
     outpos_t o = { 0, want };
+    int peak_in = 0;
+    int64_t t0 = esp_timer_get_time();
     while (o.played < want && !s_stop) {
         long n = want - o.played; if (n > 1024) n = 1024;
         size_t got = fread(in, 2 * ch, n, f);
         if (!got) break;
-        for (size_t i = 0; i < got; i++) mono[i] = ch == 2 ? (int16_t)(((int)in[2 * i] + in[2 * i + 1]) / 2) : in[i];
+        for (size_t i = 0; i < got; i++) {
+            mono[i] = ch == 2 ? (int16_t)(((int)in[2 * i] + in[2 * i + 1]) / 2) : in[i];
+            int a = mono[i] < 0 ? -mono[i] : mono[i];
+            if (a > peak_in) peak_in = a;
+        }
         out_mono(mono, got, &o);
     }
+    ESP_LOGI(TAG, "wav: %d Hz %d ch, %ld of %ld samples played in %lld ms, loudest sample %d%s",
+             rate, ch, o.played, want, (esp_timer_get_time() - t0) / 1000, peak_in, s_stop ? ", STOPPED early" : "");
 }
 
 /* ---------------------------------------------------------------- MP3 */
