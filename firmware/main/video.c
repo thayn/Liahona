@@ -138,7 +138,7 @@ static void play_one(void)
     }
     /* let the sound finish with the last frame on screen */
     while (!s_stop && audio_busy() && esp_timer_get_time() / 1000 < t0 + hd.duration_ms + 800) vTaskDelay(pdMS_TO_TICKS(20));
-    if (s_stop) audio_stop();
+    if (s_stop) { ESP_LOGI(TAG, "stopped: cutting the sound"); audio_stop(); }
     ESP_LOGI(TAG, "done: %d shown, %d dropped", shown, dropped);
 
 done:
