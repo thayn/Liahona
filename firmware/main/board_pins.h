@@ -6,6 +6,20 @@
  */
 #pragma once
 #include "driver/gpio.h"
+#include "sdkconfig.h"
+
+/* ---- Board / screen (chosen in firmware/board.txt, see CMakeLists.txt) ----
+ * 4C: 4" 720x720 (175 mm ball). 3.4C: 3.4" 800x800 (160 mm ball).
+ * The screens are laid out for 720 px; on the 800 px screen everything sits
+ * centred with a 40 px margin (UI_OFS). Same pins on both boards. */
+#if defined(CONFIG_BSP_LCD_TYPE_720_720_4_INCH)
+#define SCREEN_PX   720
+#define BOARD_NAME  "4C"
+#else
+#define SCREEN_PX   800
+#define BOARD_NAME  "3.4C"
+#endif
+#define UI_OFS      ((SCREEN_PX - 720) / 2)
 
 /* ---- Shared I2C bus (SH1.0 / Stemma QT port + header pins 3/5) ----
  * The bus itself is created by the Waveshare BSP (SDA GPIO7, SCL GPIO8).

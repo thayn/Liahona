@@ -16,3 +16,6 @@ firmware_c6/managed_components/
 firmware_c6/sdkconfig
 firmware_c6/sdkconfig.old
 firmware_c6/dependencies.lock
+firmware/sdkconfig.3.4c
+firmware/sdkconfig.3.4c.old
+firmware/board.txt
