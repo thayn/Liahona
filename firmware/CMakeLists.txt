@@ -11,13 +11,17 @@
 cmake_minimum_required(VERSION 3.16)
 
 set(LIAHONA_BOARD "4C")
-if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/board.txt")
-    file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/board.txt" _board LIMIT_COUNT 1)
-    string(STRIP "${_board}" _board)
-    string(TOUPPER "${_board}" _board)
-    if(_board STREQUAL "3.4C" OR _board STREQUAL "34C" OR _board STREQUAL "3.4")
+set(_board_file "${CMAKE_CURRENT_LIST_DIR}/board.txt")
+# re-run the configuration whenever board.txt is created or edited
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_board_file}")
+if(EXISTS "${_board_file}")
+    # read loosely: Notepad may add an invisible byte-order mark, spaces or a newline
+    file(READ "${_board_file}" _board)
+    if(_board MATCHES "3[.,]?4")
         set(LIAHONA_BOARD "3.4C")
     endif()
+else()
+    message(STATUS "No firmware/board.txt: building for the 4C (175 mm ball)")
 endif()
 
 if(LIAHONA_BOARD STREQUAL "3.4C")
