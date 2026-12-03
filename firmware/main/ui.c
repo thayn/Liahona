@@ -21,9 +21,10 @@
 #include "esp_timer.h"
 #include "liahona_proto.h"
 #include "ui_fonts.h"
+#include "board_pins.h"
 
-#define SCR_W 720
-#define SCR_H 720
+#define SCR_W SCREEN_PX
+#define SCR_H SCREEN_PX
 #define CX    (SCR_W / 2)
 #define CY    (SCR_H / 2)
 
@@ -207,7 +208,7 @@ static void build_test(void)
     lv_label_set_text(title, "SELF-TEST");
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 70);
 
-    const int top = 108, step = 29, x_dot = 140, x_name = 165, x_val = 330;
+    const int top = 108 + UI_OFS, step = 29, x_dot = 140 + UI_OFS, x_name = 165 + UI_OFS, x_val = 330 + UI_OFS;
     for (int i = 0; i < R_COUNT; i++) {
         int y = top + i * step;
         row_dot[i] = lv_obj_create(scr_test);
@@ -376,7 +377,7 @@ static void refresh_cb(lv_timer_t *t)
     if (s.update_text[0])
         snprintf(buf, sizeof(buf), "%s: %s", s.fw_version, s.update_text);
     else
-        snprintf(buf, sizeof(buf), "%s  [%s]  last reset: %s  -  tap to update", s.fw_version, s.ota_partition, logbuf_last_reset());
+        snprintf(buf, sizeof(buf), "%s %s  [%s]  last reset: %s  -  tap to update", s.fw_version, BOARD_NAME, s.ota_partition, logbuf_last_reset());
     set_row(R_FW, s.update_state == LP_UPD_FAILED ? TEST_FAIL : TEST_PASS, buf);
 }
 

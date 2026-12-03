@@ -410,7 +410,9 @@ static void run_update(void)
 
     static char url[2560];                          /* presigned S3 links run to ~2 KB */
     STATE_LOCK(); int ball = g_state.ball_id; STATE_UNLOCK();
-    snprintf(url, sizeof(url), "%s/api/ball/package?key=%s&ball=%d", manager, key, ball);
+    /* fw= tells the Manager which board this is, so it only offers our own build */
+    snprintf(url, sizeof(url), "%s/api/ball/package?key=%s&ball=%d&fw=%s", manager, key, ball,
+             esp_app_get_description()->project_name);
     int status = 0;
     char *mj = NULL;
     bool joined = false;

@@ -26,9 +26,10 @@
 #include "ui_fonts.h"
 #include "journey_port.h"
 
-#define W   720
-#define CX  360
-#define CY  360
+#define W   720                    /* the dial is drawn for 720 px ... */
+#define CX  (SCREEN_PX / 2)        /* ... and centred on the screen (800 px on the 3.4C) */
+#define CY  (SCREEN_PX / 2)
+#define BGC 360                    /* centre inside the 720 px background image */
 #define DEG (float)(M_PI / 180.0)
 
 /* The background is written straight into an image buffer. On this board the
@@ -86,7 +87,7 @@ static void build_background(void)
     for (int y = 0; y < W; y++) {
         uint16_t *row = (uint16_t *)(s_bg->data + y * stride);
         for (int x = 0; x < W; x++) {
-            float dx = x + 0.5f - CX, dy = y + 0.5f - CY;
+            float dx = x + 0.5f - BGC, dy = y + 0.5f - BGC;
             float r = sqrtf(dx * dx + dy * dy);
 
             /* warm radial gradient, centre a little above the middle */
@@ -329,7 +330,7 @@ void ui_compass_build(lv_obj_t *scr)
     if (s_bg) {
         lv_obj_t *img = lv_image_create(scr);
         lv_image_set_src(img, s_bg);
-        lv_obj_set_pos(img, 0, 0);
+        lv_obj_set_pos(img, UI_OFS, UI_OFS);
     }
 
     s_lbl_big = lv_label_create(scr);
@@ -347,7 +348,7 @@ void ui_compass_build(lv_obj_t *scr)
 
     s_overlay = lv_obj_create(scr);
     lv_obj_remove_style_all(s_overlay);
-    lv_obj_set_size(s_overlay, W, W);
+    lv_obj_set_size(s_overlay, SCREEN_PX, SCREEN_PX);
     lv_obj_set_pos(s_overlay, 0, 0);
     lv_obj_remove_flag(s_overlay, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(s_overlay, draw_cb, LV_EVENT_DRAW_MAIN_END, NULL);

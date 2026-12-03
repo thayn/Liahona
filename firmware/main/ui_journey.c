@@ -138,7 +138,7 @@ void ui_journey_build(void)
     /* thin gold ring, like the compass rim */
     lv_obj_t *ring = lv_obj_create(scr);
     lv_obj_remove_style_all(ring);
-    lv_obj_set_size(ring, 712, 712);
+    lv_obj_set_size(ring, SCREEN_PX - 8, SCREEN_PX - 8);
     lv_obj_center(ring);
     lv_obj_set_style_radius(ring, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_border_color(ring, lv_color_hex(C_GOLD_D), 0);

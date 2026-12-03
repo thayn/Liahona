@@ -21,8 +21,8 @@
 #include "liahona.h"
 #include "ui_fonts.h"
 
-#define CX 360
-#define CY 360
+#define CX (SCREEN_PX / 2)
+#define CY (SCREEN_PX / 2)
 #define NSEC        36          /* 10 degree sectors */
 #define NEED_SEC    34          /* allow a couple of gaps */
 #define MIN_SPAN    0.12f       /* gauss; the earth's horizontal field is ~0.2 G, so a turn spans ~0.4 */

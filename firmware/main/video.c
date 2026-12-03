@@ -75,7 +75,7 @@ static void play_one(void)
 
     if (!f) { ESP_LOGW(TAG, "can't open %s (upload the clip again: the Manager makes the .lmv)", path); goto done; }
     if (fread(&hd, 1, sizeof(hd), f) != sizeof(hd) || memcmp(hd.magic, "LMV1", 4) || !hd.frames || !hd.fps ||
-        hd.w > 720 || hd.h > 720) {
+        hd.w > SCREEN_PX || hd.h > SCREEN_PX) {
         ESP_LOGW(TAG, "%s isn't a ball video", path);
         goto done;
     }
