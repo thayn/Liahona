@@ -166,9 +166,10 @@ static void play_wav(FILE *f, int start_ms, int dur_ms)
     }
     set_rate(rate);
     long frames = data_len / (2 * ch);
-    long first = (long)start_ms * rate / 1000;
+    /* 64-bit: a 2.5 min clip is 149590 ms x 22050 Hz = 3.3e9, past a 32-bit long */
+    long first = (long)((int64_t)start_ms * rate / 1000);
     if (first >= frames) return;
-    long want = dur_ms > 0 ? (long)dur_ms * rate / 1000 : frames - first;
+    long want = dur_ms > 0 ? (long)((int64_t)dur_ms * rate / 1000) : frames - first;
     if (first + want > frames) want = frames - first;
     fseek(f, first * 2 * ch, SEEK_CUR);
 
@@ -232,8 +233,8 @@ static void play_mp3(FILE *f, int start_ms, int dur_ms)
         frames++; hz = info.hz; chans = info.channels;
         if (skip < 0) {
             set_rate(info.hz);
-            skip = (long)start_ms * info.hz / 1000;
-            want = dur_ms > 0 ? (long)dur_ms * info.hz / 1000 : 0x7FFFFFFF;
+            skip = (long)((int64_t)start_ms * info.hz / 1000);
+            want = dur_ms > 0 ? (long)((int64_t)dur_ms * info.hz / 1000) : 0x7FFFFFFF;
             o.total = want;
         }
         int off = 0;
