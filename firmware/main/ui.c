@@ -92,7 +92,7 @@ static void any_touch_cb(lv_event_t *e)
     STATE_LOCK(); g_state.touch = TEST_PASS; STATE_UNLOCK();
 }
 
-static void go_test_cb(lv_event_t *e)    { lv_screen_load_anim(scr_test, LV_SCR_LOAD_ANIM_FADE_IN, 200, 0, false); }
+static void go_test_cb(lv_event_t *e)    { intro_abort(); lv_screen_load_anim(scr_test, LV_SCR_LOAD_ANIM_FADE_IN, 200, 0, false); }
 static void go_compass_cb(lv_event_t *e) { lv_screen_load_anim(scr_compass, LV_SCR_LOAD_ANIM_FADE_IN, 200, 0, false); }
 /* "Back" from the self-test: to the journey when one is running, else the compass */
 static void back_cb(lv_event_t *e)
@@ -198,6 +198,8 @@ static void leds_cb(lv_event_t *e)
     leds_set_mode(s_led_mode);
 }
 
+static void intro_cb(lv_event_t *e) { intro_play(); }
+
 static void build_test(void)
 {
     scr_test = make_screen();
@@ -263,11 +265,12 @@ static void build_test(void)
     lv_obj_add_flag(row_val[R_GPS], LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(row_val[R_GPS], quiet_cb, LV_EVENT_CLICKED, NULL);
 
-    static const char *names[4] = { "Beep", "LEDs", "Mark", "Back" };
-    lv_event_cb_t cbs[4] = { beep_cb, leds_cb, mark_cb, back_cb };
-    for (int i = 0; i < 4; i++) {
+    static const char *names[5] = { "Beep", "LEDs", "Mark", "Intro", "Back" };
+    lv_event_cb_t cbs[5] = { beep_cb, leds_cb, mark_cb, intro_cb, back_cb };
+    for (int i = 0; i < 5; i++) {
         lv_obj_t *b = make_button(scr_test, names[i], cbs[i]);
-        lv_obj_align(b, LV_ALIGN_BOTTOM_MID, -201 + i * 134, -110);
+        lv_obj_set_width(b, 100);                     /* five across still clear the round edge */
+        lv_obj_align(b, LV_ALIGN_BOTTOM_MID, -220 + i * 110, -126);
     }
 }
 
@@ -288,6 +291,7 @@ static const char *res_word(test_result_t r)
 
 static void refresh_cb(lv_timer_t *t)
 {
+    intro_lid_check();
     liahona_state_t s;
     STATE_LOCK(); s = g_state; STATE_UNLOCK();
     char buf[128];
@@ -394,6 +398,7 @@ static void long_press_cb(lv_event_t *e) { go_test_cb(e); }
  * except during a travel task, which stays on the compass until it's done */
 static void compass_click_cb(lv_event_t *e)
 {
+    if (intro_running()) { intro_tap(); return; }
     bool j;
     STATE_LOCK(); j = g_state.journey_active; STATE_UNLOCK();
     if (j && !ui_compass_in_journey()) ui_journey_show();
@@ -416,6 +421,7 @@ void ui_start(void)
     build_test();
     ui_journey_build();
     ui_cal_build();
+    ui_intro_build();
     freeze_watch_start();
     lv_screen_load(scr_compass);
     lv_timer_create(refresh_cb, 200, NULL);

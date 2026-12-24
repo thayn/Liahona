@@ -155,6 +155,15 @@ static const cJSON *person_for_uid(const char *uid)
     return NULL;
 }
 static bool is_leader(const cJSON *p) { const char *r = str(p, "role"); return r && strcmp(r, "leader") == 0; }
+
+bool journey_name_for_tag(const char *uid_hex, char *out, size_t cap)
+{
+    const cJSON *p = person_for_uid(uid_hex);
+    const char *n = p ? str(p, "name") : NULL;
+    if (!n || !n[0] || !out || !cap) return false;
+    snprintf(out, cap, "%s", n);
+    return true;
+}
 static int member_index(const cJSON *p)
 {
     const char *id = str(p, "id");

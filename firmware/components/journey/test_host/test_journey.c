@@ -68,6 +68,11 @@ int main(int argc, char **argv)
     view(); CHECK(V.mode == JV_ERROR && strstr(V.body, "valid JSON"));
 
     CHECK(journey_load(jj, rj, 1, &h, err, sizeof err) == 0);
+    {   /* names for the intro's welcome */
+        char nm[40];
+        CHECK(journey_name_for_tag("04C1000000000001", nm, sizeof nm) && !strcmp(nm, "Ann"));
+        CHECK(!journey_name_for_tag("0000DEADBEEF", nm, sizeof nm));
+    }
     view();
     printf("stage %d/%d: %s\n", V.stage_no, V.stage_count, V.title);
     CHECK(V.stage_count == 8 && V.stage_no == 1);

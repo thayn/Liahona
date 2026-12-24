@@ -85,6 +85,9 @@ void journey_replay(void);
 void journey_leader(int lp_cmd, int arg);      /* lp_cmd_t from liahona_proto.h: 1 unlock, 2 skip, 5 stage */
 void journey_restart(void);                    /* back to stage 1, progress cleared */
 
+/* The roster name for a tag (medallion), e.g. "Sam Ray". False if it isn't on the roster. */
+bool journey_name_for_tag(const char *uid_hex, char *out, size_t cap);
+
 /* Snapshot of what to show. */
 void journey_view(jv_view_t *out);
 int  journey_stage_no(void);                   /* 0 = not started / none */

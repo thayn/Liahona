@@ -171,6 +171,7 @@ static void journey_task(void *arg)
         else if (got_cmd && cmd == LP_CMD_UPDATE) update_start();
 
         LOCK();
+        if (tap && g_state.intro_active) tap = false;   /* the intro has this tap (its "token") */
         if (tap) { ESP_LOGI(TAG, "tap %s", uid); journey_tag(uid); }
         if (got_cmd && cmd != LP_CMD_DIM && cmd != LP_CMD_RESTORE && cmd != LP_CMD_UPDATE) journey_leader(cmd, arg8);
         if (gps_now) journey_gps(fix, sats, lat, lon);
@@ -200,6 +201,12 @@ void journey_ui_continue(void) { LOCK(); journey_continue(); UNLOCK(); }
 void journey_ui_hint(void)     { LOCK(); journey_hint(); UNLOCK(); }
 void journey_ui_replay(void)   { LOCK(); journey_replay(); UNLOCK(); }
 void journey_ui_restart(void)  { LOCK(); journey_restart(); UNLOCK(); }
+bool journey_ui_name_for_tag(const char *uid, char *out, size_t cap)
+{
+    if (!s_lock) return false;
+    LOCK(); bool ok = journey_name_for_tag(uid, out, cap); UNLOCK();
+    return ok;
+}
 void journey_ui_skip(void)     { LOCK(); journey_leader(2, 0); UNLOCK(); }   /* as a leader's Skip */
 
 void journey_start(void)

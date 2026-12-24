@@ -98,6 +98,63 @@ static void play_tone(float hz, int ms)
     }
 }
 
+/* ---------------------------------------------------------------- intro bells */
+/* Soft bell notes, synthesised (no files needed): each note is a few partials with an
+ * exponential decay, started at its own time. Stops early if something else plays. */
+typedef struct { float hz; int at_ms; float amp; float decay_s; } bell_t;
+
+static void play_bells(const bell_t *b, int n, int total_ms)
+{
+    static int16_t buf[512];
+    const float tau = 2.0f * (float)M_PI / BEEP_RATE;
+    int total = BEEP_RATE * total_ms / 1000, done = 0;
+    while (done < total && !s_stop) {
+        int cnt = total - done; if (cnt > 512) cnt = 512;
+        for (int i = 0; i < cnt; i++) {
+            int k = done + i;
+            float v = 0;
+            for (int j = 0; j < n; j++) {
+                int k0 = b[j].at_ms * BEEP_RATE / 1000;
+                if (k < k0) continue;
+                float t = (float)(k - k0) / BEEP_RATE;
+                float env = expf(-t / b[j].decay_s) * (t < 0.004f ? t / 0.004f : 1.0f);
+                if (env < 0.001f) continue;
+                float p = tau * b[j].hz * (k - k0);
+                v += b[j].amp * env * (sinf(p) + 0.35f * sinf(2.0f * p) + 0.12f * sinf(3.01f * p));
+            }
+            if (total - k < 2000) v *= (total - k) / 2000.0f;         /* fade the tail */
+            float o = v * 9000.0f;
+            buf[i] = (int16_t)(o > 30000 ? 30000 : o < -30000 ? -30000 : o);
+        }
+        esp_codec_dev_write(s_spk, buf, cnt * sizeof(int16_t));
+        done += cnt;
+    }
+}
+
+static void intro_sound(int which)
+{
+    if (which == 0) {                  /* awakening: a low swell, then a rising D-major arpeggio */
+        static const bell_t b[] = {
+            { 146.83f, 0, 0.55f, 1.6f }, { 220.00f, 0, 0.30f, 1.6f },
+            { 293.66f, 400, 0.55f, 1.3f }, { 440.00f, 650, 0.50f, 1.3f }, { 587.33f, 900, 0.50f, 1.2f },
+            { 739.99f, 1150, 0.45f, 1.2f }, { 880.00f, 1400, 0.45f, 1.4f }, { 1174.66f, 1700, 0.35f, 1.8f },
+        };
+        play_bells(b, sizeof b / sizeof b[0], 4200);
+    } else if (which == 1) {           /* reveal: one bright, full chord */
+        static const bell_t b[] = {
+            { 293.66f, 0, 0.45f, 2.0f }, { 587.33f, 0, 0.45f, 2.0f }, { 739.99f, 30, 0.40f, 2.0f },
+            { 880.00f, 60, 0.40f, 2.0f }, { 1174.66f, 90, 0.30f, 2.2f },
+        };
+        play_bells(b, sizeof b / sizeof b[0], 3500);
+    } else {                           /* welcome: a quick sparkle upward */
+        static const bell_t b[] = {
+            { 880.00f, 0, 0.45f, 0.9f }, { 1108.73f, 80, 0.42f, 0.9f }, { 1318.51f, 160, 0.40f, 0.9f },
+            { 1760.00f, 240, 0.38f, 1.2f }, { 440.00f, 240, 0.35f, 1.5f },
+        };
+        play_bells(b, sizeof b / sizeof b[0], 2600);
+    }
+}
+
 /* ---------------------------------------------------------------- output with fades */
 typedef struct { long played, total; } outpos_t;
 static float s_env;                    /* peak follower for levelling (reset per file) */
@@ -278,6 +335,9 @@ static void audio_task(void *arg)
         } else if (r.kind == 2) {
             set_rate(BEEP_RATE);
             play_tone(1319.0f, 90);   /* E6: "got it" */
+        } else if (r.kind == 3) {
+            set_rate(BEEP_RATE);
+            intro_sound(r.start_ms);
         } else {
             play_file(&r);
         }
@@ -325,6 +385,15 @@ void audio_tap_sound(void)
 {
     audio_req_t r = { .kind = 2 };
     if (s_q && !s_playing && uxQueueMessagesWaiting(s_q) == 0) xQueueSend(s_q, &r, 0);
+}
+
+void audio_intro_sound(int which)
+{
+    audio_req_t r = { .kind = 3, .start_ms = which };
+    if (!s_q) return;
+    s_stop = true;                     /* cut off anything playing */
+    xQueueReset(s_q);
+    xQueueSend(s_q, &r, 0);
 }
 
 void audio_stop(void) { s_stop = true; if (s_q) xQueueReset(s_q); }

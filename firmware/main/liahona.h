@@ -94,6 +94,10 @@ typedef struct {
     /* Speaker */
     test_result_t audio;
 
+    /* Intro ("awakening") sequence: while it runs the journey ignores taps
+     * and doesn't take over the screen (ui_intro.c) */
+    bool     intro_active;
+
     /* Firmware */
     char     fw_version[32];
     char     ota_partition[16];
@@ -134,7 +138,9 @@ void lora_send_status_now(void);                  /* queue a status report (if T
 void lora_send_checkin(const uint8_t *uid, int uid_len, uint8_t station);
 void lora_send_update(uint8_t state, uint8_t detail, uint8_t done, uint8_t total, const char *version);
 void leds_start(void);
-void leds_set_mode(int mode);                     /* 0 idle glow, 1 test cycle, 2 off, 3 pulse (then glow) */
+void leds_set_mode(int mode);                     /* 0 idle glow, 1 test cycle, 2 off, 3 pulse (then glow),
+                                                     4 red (dark), 5 wake sweep around the band (then glow),
+                                                     6 bright burst (then glow) */
 void inputs_start(void);                          /* lid switch + battery */
 void storage_start(void);
 void audio_test_init(void);
@@ -143,6 +149,7 @@ void audio_play(const char *file, int start_ms, int dur_ms);   /* media file nam
 void audio_stop(void);
 bool audio_busy(void);
 void audio_tap_sound(void);
+void audio_intro_sound(int which);                /* 0 awakening, 1 reveal chord, 2 welcome sparkle */
 int  audio_get_volume(void);                      /* 0-100 */
 void audio_set_volume(int v);                     /* applies now and saves */                       /* short tick, skipped while audio plays */
 
@@ -152,5 +159,18 @@ void ui_journey_tick(void);
 void ui_journey_show(void);
 bool ui_journey_is_active_screen(void);
 void ui_show_test(void);                          /* ui.c */
+
+/* Intro ("awakening") sequence, ui_intro.c. Settings in liahona/intro.txt on the SD card. */
+void ui_intro_build(void);
+void intro_boot(void);                            /* after the SD card is up: play now if intro.txt says "boot" */
+void intro_play(void);                            /* play it now (self-test button); LVGL task */
+void intro_tap(void);                             /* screen tapped during the intro: next scene */
+void intro_abort(void);                           /* stop it (e.g. the self-test was opened) */
+bool intro_running(void);
+void intro_lid_check(void);                       /* called ~5x a second: "lid" mode starts on the first opening */
+bool journey_ui_name_for_tag(const char *uid, char *out, size_t cap);   /* roster name, journey_port.c */
+void ui_compass_intro(bool on);                   /* ui_compass.c: hand the compass to the intro */
+void ui_compass_intro_set(float reveal, bool gold_free, float gold_bearing, const char *caption);
+float ui_compass_heading(void);                   /* smoothed true heading, degrees */
 void ui_show_compass(void);
 bool ui_compass_is_active(void);

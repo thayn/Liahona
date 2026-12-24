@@ -254,7 +254,7 @@ static void rebuild(const jv_view_t *v)
 
 void ui_journey_tick(void)
 {
-    if (!scr) return;
+    if (!scr || g_state.intro_active) return;   /* the intro owns the screen */
     jv_view_t v;
     journey_ui_view(&v);
 

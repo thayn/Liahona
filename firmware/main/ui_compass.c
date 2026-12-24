@@ -61,6 +61,14 @@ static float s_heading = 0;      /* smoothed compass heading */
 static float s_target  = 0;      /* smoothed gold-spindle angle */
 static float s_drawn_heading = 999, s_drawn_target = 999;
 
+/* intro mode (ui_intro.c): the dial draws itself, the spindles spin and settle */
+static bool  s_intro;
+static float s_reveal = 1;       /* 0..1: how much of the dial is drawn */
+static float s_spin;             /* extra turn on both spindles, decays to 0 */
+static bool  s_gold_free;        /* gold spindle released to point "the way" */
+static float s_gold_bearing;     /* that way, true bearing in degrees */
+static lv_obj_t *s_lbl_intro;
+
 /* ------------------------------------------------------------------ */
 /* Background: rendered once, pixel by pixel                           */
 
@@ -170,7 +178,8 @@ static void letter(lv_layer_t *L, const char *txt, const lv_font_t *f, uint32_t 
 static void draw_cb(lv_event_t *e)
 {
     lv_layer_t *L = lv_event_get_layer(e);
-    const float north = -s_heading;          /* where north is on screen */
+    const float north = -s_heading + s_spin; /* where north is on screen (plus the intro's spin) */
+    const int ticks = (int)(s_reveal * 36 + 0.5f);
 
     /* Fixed dial, like the concept: N at the top, 36 ticks, longer every 30 deg.
      * Only the spindles turn. */
@@ -180,12 +189,13 @@ static void draw_cb(lv_event_t *e)
     ln.opa = 190;
     ln.width = 4;
     ln.round_start = ln.round_end = 1;
-    for (int i = 0; i < 36; i++) {
+    for (int i = 0; i < ticks; i++) {
         float a = i * 10;
         pt(&ln.p1, a, (i % 3 == 0) ? 254 : 269);
         pt(&ln.p2, a, 284);
         lv_draw_line(L, &ln);
     }
+    if (s_reveal < 1.0f) return;             /* the letters and spindles come once the dial is drawn */
 
     letter(L, "N", &font_cinzel_bold_46, C_GLOW,  0,   216);
     letter(L, "E", &font_cinzel_30,      C_MUTED, 90,  220);
@@ -250,6 +260,20 @@ void ui_compass_tick(const liahona_state_t *s)
 
     char big[24], small[32];
     float want;
+    if (s_intro) {
+        /* the intro drives the spindles; captions are the intro's own label */
+        if (s_reveal >= 1.0f) {                    /* spin down once the dial is drawn */
+            s_spin *= 0.95f;
+            if (fabsf(s_spin) < 0.3f) s_spin = 0;
+        }
+        want = s_gold_free ? s_gold_bearing - s_heading : -s_heading - 1.3f * s_spin;   /* counter-spin */
+        s_target += wrap180(want - s_target) * (s_gold_free ? 0.06f : 0.5f);   /* the release swings slowly */
+        if (lv_label_get_text(s_lbl_big)[0]) lv_label_set_text(s_lbl_big, "");
+        if (lv_label_get_text(s_lbl_small)[0]) lv_label_set_text(s_lbl_small, "");
+        lv_area_t a = { CX - 300, CY - 300, CX + 300, CY + 300 };
+        lv_obj_invalidate_area(s_overlay, &a);
+        return;
+    }
     if (s->target_set && s->gps_fix) {
         double dist, brg;
         dist_bearing(s->gps_lat, s->gps_lon, s->target_lat, s->target_lon, &dist, &brg);
@@ -322,6 +346,30 @@ void ui_compass_journey(const jv_view_t *v)
 
 bool ui_compass_in_journey(void) { return s_journey; }
 
+float ui_compass_heading(void) { return s_heading; }
+
+void ui_compass_intro(bool on)
+{
+    s_intro = on;
+    s_gold_free = false;
+    s_spin = on ? 1080.0f : 0;                 /* three fast turns, slowing to a stop */
+    s_reveal = on ? 0 : 1;
+    s_target = -s_heading;
+    if (s_lbl_intro) {
+        lv_label_set_text(s_lbl_intro, "");
+        if (on) lv_obj_remove_flag(s_lbl_intro, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(s_lbl_intro, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (on) ui_compass_journey(NULL);
+}
+
+void ui_compass_intro_set(float reveal, bool gold_free, float gold_bearing, const char *caption)
+{
+    s_reveal = reveal < 0 ? 0 : reveal > 1 ? 1 : reveal;
+    if (gold_free && !s_gold_free) s_gold_bearing = gold_bearing;
+    s_gold_free = gold_free;
+    if (s_lbl_intro && caption && strcmp(lv_label_get_text(s_lbl_intro), caption)) lv_label_set_text(s_lbl_intro, caption);
+}
+
 void ui_compass_build(lv_obj_t *scr)
 {
     lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
@@ -371,6 +419,17 @@ void ui_compass_build(lv_obj_t *scr)
     lv_obj_set_style_pad_all(s_lbl_jstat, 6, 0);
     lv_label_set_text(s_lbl_jstat, "");
     lv_obj_align(s_lbl_jstat, LV_ALIGN_TOP_MID, 0, 230);
+
+    /* intro captions, over the needles, below the hub */
+    s_lbl_intro = lv_label_create(scr);
+    lv_obj_set_style_text_font(s_lbl_intro, &font_cinzel_30, 0);
+    lv_obj_set_style_text_color(s_lbl_intro, lv_color_hex(C_CREAM), 0);
+    lv_obj_set_style_text_align(s_lbl_intro, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_width(s_lbl_intro, 460);
+    lv_label_set_long_mode(s_lbl_intro, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(s_lbl_intro, "");
+    lv_obj_align(s_lbl_intro, LV_ALIGN_CENTER, 0, 140);
+    lv_obj_add_flag(s_lbl_intro, LV_OBJ_FLAG_HIDDEN);
 
     s_btn_hint = lv_button_create(scr);
     lv_obj_set_size(s_btn_hint, 140, 52);

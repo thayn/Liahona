@@ -14,8 +14,9 @@
 static const char *TAG = "leds";
 static led_strip_handle_t s_strip;
 static volatile int s_mode = 1;   /* start with the test cycle */
+static volatile uint32_t s_epoch; /* bumps on every mode change, so timed effects start from the beginning */
 
-void leds_set_mode(int mode) { s_mode = mode; }
+void leds_set_mode(int mode) { s_mode = mode; s_epoch++; }
 
 static uint8_t scale(int v) { return (uint8_t)(v * LED_MAX_BRIGHTNESS / 255); }
 
@@ -27,8 +28,11 @@ static void fill(int r, int g, int b)
 
 static void leds_task(void *arg)
 {
-    int step = 0;
+    int step = 0, t0 = 0;
+    uint32_t seen = 0;
     while (1) {
+        if (seen != s_epoch) { seen = s_epoch; t0 = step; }
+        int k = step - t0;                          /* steps (50 ms) since this mode started */
         switch (s_mode) {
         case 1: {                                   /* test: R, G, B, white, then chase */
             int phase = (step / 10) % 5;
@@ -43,12 +47,29 @@ static void leds_task(void *arg)
             break;
         }
         case 3: {                                   /* pulse: three bright gold swells, then glow */
-            static int t0 = -1;
-            if (t0 < 0) t0 = step;
-            int k = step - t0;
             float v = 0.5f - 0.5f * cosf(k * 0.2f);
             fill((int)(255 * v), (int)(170 * v), (int)(50 * v));
-            if (k > 94) { t0 = -1; s_mode = 0; }
+            if (k > 94) s_mode = 0;
+            break;
+        }
+        case 5: {                                   /* wake: light runs around the band (2.5 s), letters stay lit */
+            const int run = 50;
+            float head = (float)k * LED_COUNT / run;
+            for (int i = 0; i < LED_COUNT; i++) {
+                float d = head - i;                 /* how long ago the light passed this LED */
+                float v = d < 0 ? 0 : d < 3 ? 1.0f - d * 0.12f : 0.55f;
+                led_strip_set_pixel(s_strip, i, scale((int)(255 * v)), scale((int)(175 * v)), scale((int)(60 * v)));
+            }
+            led_strip_refresh(s_strip);
+            if (k > run + 20) s_mode = 0;
+            break;
+        }
+        case 6: {                                   /* burst: bright warm white, fading back to gold */
+            float v = k < 2 ? 1.0f : expf(-(k - 2) * 0.12f);
+            int r = 255, g = (int)(150 + 90 * v), b = (int)(30 + 160 * v);
+            float lvl = 0.45f + 0.55f * v;
+            fill((int)(r * lvl), (int)(g * lvl), (int)(b * lvl));
+            if (k > 40) s_mode = 0;
             break;
         }
         case 4: {                                   /* dark: slow, deep red breathing */

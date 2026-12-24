@@ -164,6 +164,22 @@ On the self-test page, drag the **Volume** slider and let go: it beeps at the ne
 ## Video clips
 Upload the video in the Manager (MP4, MOV or WebM). It also makes the ball copy, `<name>.lmv` plus `<name>.lmv.wav`, and the next update sends it. Clips play full screen on "Watch a clip" tasks, questions with a clip, and briefs with a clip. A tap on the screen does nothing while a clip plays. The clip task offers **Play again** (replays) and **Continue**.
 
+## Intro (the awakening)
+The first thing the ball does: a gold spark and ripples, the LED band lighting all the way round, a chime and "THE LIAHONA"; 1 Nephi 16:10 a phrase at a time; the intro clip; the compass drawing itself, its spindles spinning and settling ("One spindle points north" / "The other points the way" / "Turn the Liahona" / "It always knows the way"); 1 Nephi 16:28 and "Hold your token to the Liahona" (any tag: "Welcome, <roster name>", or "traveler" for an unknown one; "continue without a token" appears after 20 s); then "Your journey begins" and the journey, or the compass if none is loaded.
+
+- A tap on the screen moves to the next part. Holding for the self-test stops it. The self-test page has an **Intro** button to play it again.
+- The clip is `media/intro.lmv`: upload `intro.mp4` to the journey's media in the Manager. Without it that part is skipped.
+- While the intro runs, the journey ignores taps (the token tap is the intro's) and doesn't take over the screen.
+- When it plays is set by `liahona/intro.txt` on the SD card:
+  ```
+  when=boot        every start (the default when there's no file; for demos)
+  when=lid         the first time the lid opens after the ball starts (the camp morning)
+  when=off         never (the Intro button still works)
+  clip=intro.mp4   which clip to show
+  ```
+  `lid` mode needs a working lid switch: it waits until it has seen the lid closed, then plays on the next opening, once per start. Wi-Fi updates don't send `intro.txt` yet, so it goes on the card by hand for now.
+- The sounds are synthesised bells (no files needed).
+
 ## Known limits (next milestones)
 - **Compass:** not tilt-compensated, so it reads best with the ball roughly level. Set `MAG_DECLINATION_DEG` in `board_pins.h` for your camp, so GPS bearings and the compass agree.
 - **LoRa:** tested both ways to about 300 m with the stock antennas. Leader text messages are stored but not shown on the journey screen yet.
