@@ -4,7 +4,9 @@
  * Boots the round 720x720 display, starts every hardware module, and shows
  * a compass home screen plus a self-test page with PASS / FAIL per part.
  */
+#include <stdio.h>
 #include <string.h>
+#include "driver/i2c_master.h"
 #include "esp_log.h"
 #include "driver/gpio.h"
 #include "esp_rom_sys.h"
@@ -47,6 +49,9 @@ static void i2c_unstick(int sda, int scl)
     gpio_set_level(sda, 1);
     gpio_set_level(scl, 1);
     esp_rom_delay_us(10);
+    if (!gpio_get_level(scl))
+        ESP_LOGE(TAG, "I2C clock line (SCL) is held low: a device or cable is shorting it. "
+                      "Unplug the GPS / compass / NFC cables and check each cable's wire order");
     if (gpio_get_level(sda)) { gpio_reset_pin(sda); gpio_reset_pin(scl); return; }
     ESP_LOGW(TAG, "I2C bus stuck (SDA low): clocking it free");
     for (int i = 0; i < 18 && !gpio_get_level(sda); i++) {
@@ -59,6 +64,21 @@ static void i2c_unstick(int sda, int scl)
     ESP_LOGW(TAG, "I2C bus %s", gpio_get_level(sda) ? "free again" : "still stuck: turn the ball fully off and on");
     gpio_reset_pin(sda);
     gpio_reset_pin(scl);
+}
+
+/* List what answers on the shared bus, so a boot log shows a missing or jammed part
+ * before the screen's touch controller is looked for (the BSP stops if it isn't there). */
+static void i2c_scan(i2c_master_bus_handle_t bus)
+{
+    char found[160] = "";
+    int n = 0, timeouts = 0;
+    for (int a = 0x08; a < 0x78; a++) {
+        esp_err_t r = i2c_master_probe(bus, a, 20);
+        if (r == ESP_OK) { n++; size_t l = strlen(found); snprintf(found + l, sizeof found - l, " %02X", a); }
+        else if (r == ESP_ERR_TIMEOUT && ++timeouts >= 3) break;     /* bus jammed: stop early */
+    }
+    if (timeouts >= 3) ESP_LOGE(TAG, "I2C bus scan: bus not responding (timeouts) - a device or cable is holding it");
+    else ESP_LOGI(TAG, "I2C bus scan: %d device(s):%s", n, n ? found : " none");
 }
 
 void app_main(void)
@@ -80,6 +100,7 @@ void app_main(void)
     i2c_unstick(I2C_SDA_PIN, I2C_SCL_PIN);
     ESP_ERROR_CHECK(bsp_i2c_init());
     i2c_master_bus_handle_t bus = bsp_i2c_get_handle();
+    i2c_scan(bus);
 
     /* Screen + touch + LVGL, then our UI. */
     lv_display_t *disp = bsp_display_start();
