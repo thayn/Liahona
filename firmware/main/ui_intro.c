@@ -49,7 +49,7 @@ static int  s_lid_seen = -1;      /* lid_changes when we last looked */
 static bool s_lid_was_closed;
 
 static lv_obj_t *scr, *s_prev;
-static lv_obj_t *s_spark, *s_ring[3], *s_title, *s_text, *s_ref, *s_prompt, *s_skip, *s_big;
+static lv_obj_t *s_spark, *s_halo[3], *s_ring[3], *s_title, *s_text, *s_ref, *s_prompt, *s_skip, *s_big;
 static lv_timer_t *s_timer;
 static int  s_state = S_IDLE;
 static int  s_t;                  /* ms since this part started */
@@ -80,7 +80,40 @@ static float ramp(int t, int from, int dur)           /* 0 before, 1 after, line
 
 static float ease(float x) { return x * x * (3 - 2 * x); }
 
-static void fade(lv_obj_t *o, float a) { lv_obj_set_style_opa(o, (lv_opa_t)(255 * (a < 0 ? 0 : a > 1 ? 1 : a)), 0); }
+/* Fade by the part's own opacity (text, border or fill), never the whole-object opacity,
+ * which makes LVGL draw the object into an off-screen layer every frame. A fill's full
+ * opacity is kept in the object's user data (255 if not set). */
+static void fade(lv_obj_t *o, float a)
+{
+    if (a < 0) a = 0;
+    if (a > 1) a = 1;
+    if (lv_obj_check_type(o, &lv_label_class)) { lv_obj_set_style_text_opa(o, (lv_opa_t)(255 * a), 0); return; }
+    if (lv_obj_get_style_border_width(o, 0) > 0) { lv_obj_set_style_border_opa(o, (lv_opa_t)(255 * a), 0); return; }
+    uintptr_t full = (uintptr_t)lv_obj_get_user_data(o);
+    lv_obj_set_style_bg_opa(o, (lv_opa_t)((full ? full : 255) * a), 0);
+}
+
+/* The spark: a bright dot with three soft rings of light round it (plain translucent
+ * circles: box shadows are far too slow to redraw every frame in software). */
+static void spark(int d, int glow, float a, int dy)
+{
+    if (a <= 0.01f) {
+        lv_obj_add_flag(s_spark, LV_OBJ_FLAG_HIDDEN);
+        for (int i = 0; i < 3; i++) lv_obj_add_flag(s_halo[i], LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    for (int i = 2; i >= 0; i--) {
+        int hd = d + glow * (i + 1) * 2 / 3;
+        lv_obj_remove_flag(s_halo[i], LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_size(s_halo[i], hd, hd);
+        lv_obj_align(s_halo[i], LV_ALIGN_CENTER, 0, dy);
+        fade(s_halo[i], a);
+    }
+    lv_obj_remove_flag(s_spark, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_size(s_spark, d, d);
+    lv_obj_align(s_spark, LV_ALIGN_CENTER, 0, dy);
+    fade(s_spark, a);
+}
 
 static void ring(lv_obj_t *o, int d, float a, int width)
 {
@@ -94,7 +127,7 @@ static void ring(lv_obj_t *o, int d, float a, int width)
 
 static void hide_all(void)
 {
-    lv_obj_t *all[] = { s_spark, s_ring[0], s_ring[1], s_ring[2], s_title, s_text, s_ref, s_prompt, s_skip, s_big };
+    lv_obj_t *all[] = { s_spark, s_halo[0], s_halo[1], s_halo[2], s_ring[0], s_ring[1], s_ring[2], s_title, s_text, s_ref, s_prompt, s_skip, s_big };
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) lv_obj_add_flag(all[i], LV_OBJ_FLAG_HIDDEN);
 }
 
@@ -177,12 +210,7 @@ static void part_wake(void)
     float g = ramp(t, 800, 900);
     float shrink = ramp(t, 3000, 1200);
     int d = (int)(6 + 34 * ease(g) - 18 * ease(shrink));
-    if (t >= 800) {
-        show(s_spark, g);
-        lv_obj_set_size(s_spark, d, d);
-        lv_obj_center(s_spark);
-        lv_obj_set_style_shadow_width(s_spark, (int)(10 + 70 * g * (1 - 0.6f * shrink)), 0);
-    }
+    if (t >= 800) spark(d, (int)(10 + 70 * g * (1 - 0.6f * shrink)), g, 0);
     /* three ripples running out to the rim */
     for (int i = 0; i < 3; i++) {
         float r = ramp(t, 1300 + i * 450, 2200);
@@ -320,10 +348,7 @@ static void part_welcome(void)
         ring(s_ring[i], (int)(60 + 620 * ease(r)), r > 0 && r < 1 ? (1 - r) : 0, 8 - 2 * i);
     }
     float g = ramp(t, 0, 250) * (1 - ramp(t, 700, 900));
-    show(s_spark, g);
-    lv_obj_set_size(s_spark, 120, 120);
-    lv_obj_center(s_spark);
-    lv_obj_set_style_shadow_width(s_spark, 120, 0);
+    spark(120, 120, g, 0);
 
     char buf[80];
     snprintf(buf, sizeof buf, "Welcome,\n%s", s_name);
@@ -337,10 +362,7 @@ static void part_finale(void)
     const int t = s_t;
     if (t == 0) lv_label_set_text(s_big, "Your journey\nbegins");
     show(s_big, ease(ramp(t, 0, 900)) * (1 - ramp(t, 3200, 800)));
-    show(s_spark, 0.6f * ramp(t, 0, 900) * (1 - ramp(t, 3200, 800)));
-    lv_obj_set_size(s_spark, 14, 14);
-    lv_obj_align(s_spark, LV_ALIGN_CENTER, 0, 120);
-    lv_obj_set_style_shadow_width(s_spark, 40, 0);
+    spark(14, 40, 0.6f * ramp(t, 0, 900) * (1 - ramp(t, 3200, 800)), 120);
     if (s_jump || t >= 4000) finish();
 }
 
@@ -452,13 +474,20 @@ void ui_intro_build(void)
         lv_obj_remove_flag(s_ring[i], LV_OBJ_FLAG_CLICKABLE);
     }
 
+    static const uint8_t halo_opa[3] = { 90, 45, 20 };          /* inner to outer */
+    for (int i = 0; i < 3; i++) {
+        s_halo[i] = lv_obj_create(scr);
+        lv_obj_remove_style_all(s_halo[i]);
+        lv_obj_set_style_radius(s_halo[i], LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(s_halo[i], lv_color_hex(C_GOLD), 0);
+        lv_obj_set_user_data(s_halo[i], (void *)(uintptr_t)halo_opa[i]);
+        lv_obj_remove_flag(s_halo[i], LV_OBJ_FLAG_CLICKABLE);
+    }
     s_spark = lv_obj_create(scr);
     lv_obj_remove_style_all(s_spark);
     lv_obj_set_style_radius(s_spark, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(s_spark, lv_color_hex(C_GLOW), 0);
     lv_obj_set_style_bg_opa(s_spark, LV_OPA_COVER, 0);
-    lv_obj_set_style_shadow_color(s_spark, lv_color_hex(C_GOLD), 0);
-    lv_obj_set_style_shadow_spread(s_spark, 4, 0);
     lv_obj_remove_flag(s_spark, LV_OBJ_FLAG_CLICKABLE);
 
     s_title = lv_label_create(scr);
