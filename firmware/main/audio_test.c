@@ -105,8 +105,26 @@ typedef struct { float hz; int at_ms; float amp; float decay_s; } bell_t;
 
 static void play_bells(const bell_t *b, int n, int total_ms)
 {
+    /* Cheap enough to run far faster than real time: a 1024-point sine table driven by
+     * 32-bit phase counters (the 2nd and 3rd partials are the same counter x2 and x3, which
+     * wraps for free), and envelopes that shrink by a constant factor each sample.
+     * (Calling sinf on ever-growing angles was too slow and starved the other core.) */
+    #define BELL_MAX 12
+    static float tbl[1024];
+    static bool tbl_ok;
+    if (!tbl_ok) { for (int i = 0; i < 1024; i++) tbl[i] = sinf(2.0f * (float)M_PI * i / 1024); tbl_ok = true; }
+    if (n > BELL_MAX) n = BELL_MAX;
+    uint32_t ph[BELL_MAX] = {0}, inc[BELL_MAX];
+    float env[BELL_MAX], fall[BELL_MAX];
+    int k0[BELL_MAX];
+    for (int j = 0; j < n; j++) {
+        inc[j]  = (uint32_t)(b[j].hz / BEEP_RATE * 4294967296.0);
+        fall[j] = expf(-1.0f / (b[j].decay_s * BEEP_RATE));
+        env[j]  = b[j].amp;
+        k0[j]   = b[j].at_ms * BEEP_RATE / 1000;
+    }
+    const int attack = BEEP_RATE / 250;                              /* 4 ms, no click */
     static int16_t buf[512];
-    const float tau = 2.0f * (float)M_PI / BEEP_RATE;
     int total = BEEP_RATE * total_ms / 1000, done = 0;
     while (done < total && !s_stop) {
         int cnt = total - done; if (cnt > 512) cnt = 512;
@@ -114,13 +132,13 @@ static void play_bells(const bell_t *b, int n, int total_ms)
             int k = done + i;
             float v = 0;
             for (int j = 0; j < n; j++) {
-                int k0 = b[j].at_ms * BEEP_RATE / 1000;
-                if (k < k0) continue;
-                float t = (float)(k - k0) / BEEP_RATE;
-                float env = expf(-t / b[j].decay_s) * (t < 0.004f ? t / 0.004f : 1.0f);
-                if (env < 0.001f) continue;
-                float p = tau * b[j].hz * (k - k0);
-                v += b[j].amp * env * (sinf(p) + 0.35f * sinf(2.0f * p) + 0.12f * sinf(3.01f * p));
+                int t = k - k0[j];
+                if (t < 0 || env[j] < 0.0005f) continue;
+                uint32_t p = ph[j];
+                float s3 = tbl[p >> 22] + 0.35f * tbl[(p * 2u) >> 22] + 0.12f * tbl[(p * 3u) >> 22];
+                v += env[j] * (t < attack ? (float)t / attack : 1.0f) * s3;
+                ph[j] = p + inc[j];
+                env[j] *= fall[j];
             }
             if (total - k < 2000) v *= (total - k) / 2000.0f;         /* fade the tail */
             float o = v * 9000.0f;

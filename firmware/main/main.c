@@ -49,9 +49,16 @@ static void i2c_unstick(int sda, int scl)
     gpio_set_level(sda, 1);
     gpio_set_level(scl, 1);
     esp_rom_delay_us(10);
-    if (!gpio_get_level(scl))
-        ESP_LOGE(TAG, "I2C clock line (SCL) is held low: a device or cable is shorting it. "
-                      "Unplug the GPS / compass / NFC cables and check each cable's wire order");
+    if (!gpio_get_level(scl)) {
+        /* a part stuck clock-stretching (the PN532 can do this after a restart mid-transfer)
+         * often lets go by itself: give it up to 3 s */
+        ESP_LOGW(TAG, "I2C clock line (SCL) is held low: waiting for it to be released");
+        for (int i = 0; i < 300 && !gpio_get_level(scl); i++) vTaskDelay(pdMS_TO_TICKS(10));
+        if (!gpio_get_level(scl))
+            ESP_LOGE(TAG, "I2C clock line still held low: turn the ball fully off (switch and USB) for 10 s. "
+                          "If that doesn't help, unplug the GPS / compass / NFC cables to find the one holding it");
+        else ESP_LOGW(TAG, "I2C clock line released");
+    }
     if (gpio_get_level(sda)) { gpio_reset_pin(sda); gpio_reset_pin(scl); return; }
     ESP_LOGW(TAG, "I2C bus stuck (SDA low): clocking it free");
     for (int i = 0; i < 18 && !gpio_get_level(sda); i++) {
@@ -121,8 +128,8 @@ void app_main(void)
     leds_start();
     lora_start();
     audio_test_init();
-    journey_start();         /* reads liahona/journey.json + roster.json from the SD card */
     intro_boot();            /* the awakening intro, if liahona/intro.txt says so (default: at boot) */
+    journey_start();         /* reads liahona/journey.json + roster.json from the SD card */
 
     c6_update_start();       /* updates the Wi-Fi chip if liahona/c6_wifi.bin is on the SD card */
 

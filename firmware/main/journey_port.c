@@ -73,11 +73,25 @@ static void leds(int mode) { if (!g_state.dimmed) leds_set_mode(mode); }
 
 static void stop_media(void) { audio_stop(); video_stop(); }
 
+/* While the intro runs (e.g. a journey resumed at power-on on a clip task), the journey's
+ * own clip waits and plays once the intro is done; its audio cues are dropped. */
+static char s_held_clip[64];
+static void j_video(const char *clip)
+{
+    if (g_state.intro_active) { strlcpy(s_held_clip, clip ? clip : "", sizeof s_held_clip); return; }
+    video_play(clip);
+}
+static void j_audio(const char *file, int start_ms, int dur_ms)
+{
+    if (g_state.intro_active) return;
+    audio_play(file, start_ms, dur_ms);
+}
+
 static const jhooks_t HOOKS = {
     .now_ms = now_ms, .save = save, .load = load,
-    .audio_play = audio_play, .audio_stop = stop_media,
+    .audio_play = j_audio, .audio_stop = stop_media,
     .checkin = checkin, .local_minutes = local_minutes, .leds = leds,
-    .video_play = video_play,
+    .video_play = j_video,
 };
 
 /* ---------------------------------------------------------------- files */
@@ -157,6 +171,7 @@ static void journey_task(void *arg)
         if (gps_now) gps_div = 0;
         bool fix = false; int sats = 0; double lat = 0, lon = 0;
         if (s_reload) { s_reload = false; load_from_sd(); }
+        if (s_held_clip[0] && !g_state.intro_active) { video_play(s_held_clip); s_held_clip[0] = 0; }
         char uid[24] = "";
         uint8_t cmd = 0, arg8 = 0;
         bool tap = false, got_cmd = false;
