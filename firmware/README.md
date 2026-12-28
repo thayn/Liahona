@@ -162,7 +162,7 @@ To **skip** the current step while testing, tap the Journey row twice within 4 s
 On the self-test page, drag the **Volume** slider and let go: it beeps at the new level and remembers it. The default is `AUDIO_VOLUME` (85) in board_pins.h.
 
 ## Video clips
-Upload the video in the Manager (MP4, MOV or WebM). It also makes the ball copy, `<name>.lmv` plus `<name>.lmv.wav`, and the next update sends it. Clips play full screen on "Watch a clip" tasks, questions with a clip, and briefs with a clip. A tap on the screen does nothing while a clip plays. The clip task offers **Play again** (replays) and **Continue**.
+Upload the video in the Manager (MP4, MOV or WebM). It also makes the ball copy, `<name>.lmv` plus `<name>.lmv.wav`, and the next update sends it. Clips play full screen on "Watch a clip" tasks, questions with a clip, and briefs with a clip. A tap on the screen does nothing while a clip plays (in the intro it skips the clip). Holding the screen for 3 seconds stops the clip and opens the self-test. The clip task offers **Play again** (replays) and **Continue**.
 
 ## Intro (the awakening)
 The first thing the ball does: a gold spark and ripples, the LED band lighting all the way round, a chime and "THE LIAHONA"; 1 Nephi 16:10 a phrase at a time; the intro clip; the compass drawing itself, its spindles spinning and settling ("One spindle points north" / "The other points the way" / "Turn the Liahona" / "It always knows the way"); 1 Nephi 16:28 and "Hold your token to the Liahona" (any tag: "Welcome, <roster name>", or "traveler" for an unknown one; "continue without a token" appears after 20 s); then "Your journey begins" and the journey, or the compass if none is loaded.
