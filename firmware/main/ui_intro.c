@@ -64,13 +64,6 @@ static char  s_name[48];
 
 /* ------------------------------------------------------------------ helpers */
 
-static lv_color_t mixc(uint32_t to, float a)          /* black -> colour */
-{
-    if (a < 0) a = 0;
-    if (a > 1) a = 1;
-    return lv_color_make((uint8_t)(((to >> 16) & 0xFF) * a), (uint8_t)(((to >> 8) & 0xFF) * a), (uint8_t)((to & 0xFF) * a));
-}
-
 static float ramp(int t, int from, int dur)           /* 0 before, 1 after, linear between */
 {
     if (t <= from) return 0;
@@ -153,23 +146,28 @@ static const char *V28[] = {
 };
 #define PHRASE_MS 1500
 
-static void reveal(const char **ph, int n, int t)      /* t: ms into the reveal */
+/* Scripture a phrase at a time, one phrase per line, each fading in on its own. (No
+ * colour tags: LVGL's tags break when a coloured run wraps onto the next line.)
+ * `a` fades the whole verse in and out. */
+#define MAX_LINES 8
+static lv_obj_t *s_line[MAX_LINES];
+
+static void reveal(const char **ph, int n, int t, float a)     /* t: ms into the reveal */
 {
-    static char buf[1024];
-    int len = 0;
-    for (int i = 0; i < n; i++) {
-        float a = ramp(t, i * PHRASE_MS, PHRASE_MS);
-        lv_color_t c = mixc(C_CREAM, ease(a));
-        len += snprintf(buf + len, sizeof buf - len, "#%02x%02x%02x %s#", c.red, c.green, c.blue, ph[i]);
-        if (len >= (int)sizeof buf) break;
+    lv_obj_remove_flag(s_text, LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < MAX_LINES; i++) {
+        if (i >= n) { lv_obj_add_flag(s_line[i], LV_OBJ_FLAG_HIDDEN); continue; }
+        const char *txt = ph[i] + strspn(ph[i], " ");
+        if (strcmp(lv_label_get_text(s_line[i]), txt)) lv_label_set_text(s_line[i], txt);
+        lv_obj_remove_flag(s_line[i], LV_OBJ_FLAG_HIDDEN);
+        fade(s_line[i], ease(ramp(t, i * PHRASE_MS, PHRASE_MS)) * a);
     }
-    lv_label_set_text(s_text, buf);
 }
 
 static void go(int state)
 {
     s_state = state;
-    s_t = 0;
+    s_t = -33;                    /* the tick adds 33 after this, so the part's first frame sees t == 0 */
     s_jump = 0;
     hide_all();
     ESP_LOGI(TAG, "part %d", state);
@@ -229,8 +227,7 @@ static void part_record(void)
 {
     const int n = sizeof V10 / sizeof V10[0], all = n * PHRASE_MS;
     if (s_jump == 1 && s_t < all) { s_t = all; s_jump = 0; }       /* first tap: show it all */
-    show(s_text, 1 - ramp(s_t, all + 5000, 700));
-    reveal(V10, n, s_t);
+    reveal(V10, n, s_t, 1 - ramp(s_t, all + 5000, 700));
     if (s_t >= all) {
         show(s_ref, ramp(s_t, all, 800) * (1 - ramp(s_t, all + 5000, 700)));
     }
@@ -299,8 +296,7 @@ static void part_faith(void)
     if (s_t == 0) { s_prompting = false; s_prompt_at = 0; }
     if (!s_prompting) {
         if (s_jump == 1 && s_t < all) { s_t = all; s_jump = 0; }
-        show(s_text, 1 - ramp(s_t, all + 4000, 600));
-        reveal(V28, n, s_t);
+        reveal(V28, n, s_t, 1 - ramp(s_t, all + 4000, 600));
         if (s_jump || s_t >= all + 4600) {
             s_jump = 0;
             s_prompting = true;
@@ -496,14 +492,23 @@ void ui_intro_build(void)
     lv_label_set_text(s_title, "THE LIAHONA");
     lv_obj_align(s_title, LV_ALIGN_CENTER, 0, 110);
 
-    s_text = lv_label_create(scr);
-    lv_obj_set_style_text_font(s_text, &font_inter_22, 0);
-    lv_obj_set_style_text_line_space(s_text, 8, 0);
-    lv_obj_set_style_text_align(s_text, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_width(s_text, 500);
-    lv_label_set_long_mode(s_text, LV_LABEL_LONG_WRAP);
-    lv_label_set_recolor(s_text, true);
+    s_text = lv_obj_create(scr);                              /* a column of phrase lines */
+    lv_obj_remove_style_all(s_text);
+    lv_obj_remove_flag(s_text, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(s_text, 540, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(s_text, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(s_text, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(s_text, 6, 0);
     lv_obj_align(s_text, LV_ALIGN_CENTER, 0, -20);
+    for (int i = 0; i < MAX_LINES; i++) {
+        s_line[i] = lv_label_create(s_text);
+        lv_obj_set_style_text_font(s_line[i], &font_inter_22, 0);
+        lv_obj_set_style_text_color(s_line[i], lv_color_hex(C_CREAM), 0);
+        lv_obj_set_style_text_align(s_line[i], LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_width(s_line[i], 540);
+        lv_label_set_long_mode(s_line[i], LV_LABEL_LONG_WRAP);
+        lv_label_set_text(s_line[i], "");
+    }
 
     s_ref = lv_label_create(scr);
     lv_obj_set_style_text_font(s_ref, &font_cinzel_30, 0);
