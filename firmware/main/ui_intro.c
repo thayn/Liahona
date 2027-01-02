@@ -59,7 +59,7 @@ static int  s_jump;               /* a tap asks to move to the next milestone */
 static bool  s_clip_started, s_compass_released, s_turned, s_prompting;
 static float s_h0;
 static int   s_page;              /* which half of 1 Nephi 16:10 is up */
-static int   s_turn_at, s_prompt_at, s_pulse_at, s_welcome_ring;
+static int   s_turn_at, s_prompt_at, s_pulse_at;
 static uint32_t s_tap_seq;
 static char  s_name[48];
 
