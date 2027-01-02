@@ -6,6 +6,7 @@ LV_FONT_DECLARE(font_cinzel_56);       /* Cinzel Medium 56: distances, headings,
 LV_FONT_DECLARE(font_cinzel_bold_46);  /* Cinzel Bold 46: "N" */
 LV_FONT_DECLARE(font_cinzel_30);       /* Cinzel Regular 30: E S W, titles */
 LV_FONT_DECLARE(font_inter_22);        /* Inter SemiBold 22: small captions */
+LV_FONT_DECLARE(font_inter_36);        /* Inter SemiBold 36: the intro's scripture */
 
 void ui_compass_build(lv_obj_t *scr);
 

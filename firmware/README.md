@@ -25,7 +25,7 @@ Built and checked with **ESP-IDF v6.1** (target `esp32p4`). The journey screens 
 | LoRa | SX1262 answers, then shows `#<ball> listening, TX off`. Once packets arrive: counts and the last signal strength. A leader message or command shows here for 10 s. **Tap the row** to send a status report (needs TX enabled). |
 | Lid switch | Press and release the switch once. |
 | LEDs | Colours cycle red, green, blue, white, then a chase. **Check by eye.** The LEDs button switches between test, off and gold glow. |
-| Battery | Shows the voltage if the 100k/100k divider is wired, otherwise "not wired". |
+| Battery | Shows the charge left and the voltage, e.g. `66%  (3.92 V)`, if the 100k/100k divider is wired, otherwise "not wired". The percentage is estimated from the voltage, so it reads high while charging. |
 | SD card | A FAT32 card is mounted. Free space is shown, and whether `/liahona/manifest.json` exists. |
 | Speaker | Press **Beep** and you should hear a two-note chime. |
 | Firmware | Version and which app slot it's running from (`ota_0`). |
@@ -106,7 +106,7 @@ Host test for the engine (no hardware): `make -C components/journey/test_host &&
 
 ## Wi-Fi updates (v0.5)
 
-**Update-only start (v0.6.2).** Pressing Update (self-test Firmware row, or the Field tab's radio command) restarts the ball into an update-only start: just the screen ("Updating" and a progress line), SD card, radio and Wi-Fi. No intro, journey, video, audio or sensors, so the download has the chip's memory to itself. When it's done the ball restarts normally (new firmware restarts by itself). A crash there just means a normal start next time.
+**Update-only start (v0.6.2).** Pressing Update (the self-test's Update button, or the Field tab's radio command) restarts the ball into an update-only start: just the screen (a ring that fills round the edge, the percentage and what it's doing; the ring circles while joining Wi-Fi and turns red if the update fails), SD card, radio and Wi-Fi. No intro, journey, video, audio or sensors, so the download has the chip's memory to itself. When it's done the ball restarts normally (new firmware restarts by itself). A crash there just means a normal start next time.
 
 **Downloads come from the Manager's own address.** Media and firmware links point at the Manager (`/ballfile/...`, signed, checked at the edge), with the S3 link sent as a fallback (`alt`). Each file gets four tries: two on the Manager's address, then two on the fallback. Each try resumes where the last one stopped (HTTP Range), so a dropped connection doesn't start a big clip over.
 
@@ -131,7 +131,7 @@ Once a ball is closed up, it can update itself: new journey, roster, audio and f
   - reloads the journey. Progress carries on if it's the same journey;
   - installs new firmware into the spare app slot and restarts.
 - The Field table shows each ball's progress, then "Updated", "Already up to date" or the reason it failed.
-- **On the ball:** hold the screen for 3 seconds for the self-test page and tap the **Firmware** row. It runs the same update and shows its progress there.
+- **On the ball:** hold the screen for 3 seconds for the self-test page and tap **Update**. It runs the same update.
 - **Safety:** new firmware runs on trial. If it crashes in its first 20 seconds, the bootloader goes back to the previous firmware on the next start.
 
 ### If it fails
@@ -158,9 +158,9 @@ Do this **after** the ball is fully assembled. The battery, speaker magnet and s
 The calibration is kept in the ball's flash (NVS), so it survives power-off, SD card swaps and Wi-Fi updates. It is erased by **Erase Flash**. **Again** starts over.
 
 ## Restarting a journey
-On the self-test page, **hold** the **Journey** row for 3 seconds. The ball goes back to step 1 and clears its saved progress. Turning the ball off and on keeps progress.
+On the self-test page, **hold** the **Skip step** button for 3 seconds. The ball goes back to step 1 and clears its saved progress. Turning the ball off and on keeps progress.
 
-To **skip** the current step while testing, tap the Journey row twice within 4 seconds. This works like a leader's Skip.
+To **skip** the current step while testing, tap **Skip step** twice within 4 seconds. This works like a leader's Skip.
 
 ## Volume
 On the self-test page, drag the **Volume** slider and let go: it beeps at the new level and remembers it. The default is `AUDIO_VOLUME` (85) in board_pins.h.
@@ -169,7 +169,7 @@ On the self-test page, drag the **Volume** slider and let go: it beeps at the ne
 Upload the video in the Manager (MP4, MOV or WebM). It also makes the ball copy, `<name>.lmv` plus `<name>.lmv.wav`, and the next update sends it. Clips play full screen on "Watch a clip" tasks, questions with a clip, and briefs with a clip. A tap on the screen does nothing while a clip plays (in the intro it skips the clip). Holding the screen for 3 seconds stops the clip and opens the self-test. The clip task offers **Play again** (replays) and **Continue**.
 
 ## Intro (the awakening)
-The first thing the ball does: a gold spark and ripples, the LED band lighting all the way round, a chime and "THE LIAHONA"; 1 Nephi 16:10 a phrase at a time; the intro clip; the compass drawing itself, its spindles spinning and settling ("One spindle points north" / "The other points the way" / "Turn the Liahona" / "It always knows the way"); 1 Nephi 16:28 and "Hold your token to the Liahona" (any tag: "Welcome, <roster name>", or "traveler" for an unknown one; "continue without a token" appears after 20 s); then "Your journey begins" and the journey, or the compass if none is loaded.
+The first thing the ball does: a gold spark and ripples, the LED band lighting all the way round, a chime and "THE LIAHONA"; 1 Nephi 16:10 a phrase at a time, over two pages; the intro clip; the compass drawing itself, its spindles spinning and settling ("One spindle points north" / "The other points the way" / "Turn the Liahona" / "It always knows the way"); 1 Nephi 16:28 and "Hold your token to the Liahona" (any tag: "Welcome, <roster name>", or "traveler" for an unknown one; "continue without a token" appears after 20 s); then "Your journey begins" and the journey, or the compass if none is loaded.
 
 - A tap on the screen moves to the next part. Holding for the self-test stops it. The self-test page has an **Intro** button to play it again.
 - The clip is `media/intro.lmv`: upload `intro.mp4` to the journey's media in the Manager. Without it that part is skipped.

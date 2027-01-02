@@ -65,8 +65,28 @@ static void report(uint8_t state, uint8_t detail, uint8_t done, uint8_t total, c
     STATE_LOCK();
     strlcpy(g_state.update_text, text, sizeof(g_state.update_text));
     g_state.update_state = state;
-    STATE_UNLOCK();
+    if (state == LP_UPD_WIFI || state == LP_UPD_CHECK) g_state.update_pct = -1;
+    else if (state == LP_UPD_DONE || state == LP_UPD_CURRENT) g_state.update_pct = 100;
+    STATE_UNLOCK();                                /* failed: the ring stays where it got to */
     ESP_LOGI(TAG, "%s", text);
+}
+
+/* The progress ring on the update screen. Screen only: the radio gets report()'s steps. */
+static void set_pct(int pct)
+{
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    STATE_LOCK(); g_state.update_pct = (int8_t)pct; STATE_UNLOCK();
+}
+
+/* File downloads count by bytes when the Manager sent every size (one clip can outweigh
+ * everything else), else by files. */
+static int64_t s_all_bytes, s_done_bytes;           /* all changed files; those already finished */
+static int s_all_files, s_done_files;
+static void files_pct(long got, long expect)        /* got: bytes so far of the current file */
+{
+    if (s_all_bytes > 0) set_pct((int)((s_done_bytes + got) * 100 / s_all_bytes));
+    else if (s_all_files > 0) set_pct((int)((s_done_files + (expect > 0 ? (double)got / expect : 0)) * 100 / s_all_files));
 }
 
 static void fail(uint8_t err, uint8_t done, uint8_t total)
@@ -312,6 +332,7 @@ static bool http_get_file(const char *url, const char *path, long expect, bool r
         while ((r = esp_http_client_read(h, chunk, sizeof(chunk))) > 0) {
             if (fwrite(chunk, 1, r, f) != (size_t)r) { ok = false; break; }
             total += r;
+            files_pct(total, expect);
         }
         if (r < 0) { ok = false; snprintf(s_get_why, sizeof(s_get_why), "cut off after %ld bytes", total); }
         if (fclose(f) != 0) { ok = false; snprintf(s_get_why, sizeof(s_get_why), "SD card write failed"); }
@@ -353,15 +374,15 @@ static int ota_install(const char *url)
     esp_err_t b = esp_https_ota_begin(&oc, &ota);
     if (b != ESP_OK) { snprintf(s_ota_why, sizeof(s_ota_why), "start: %.30s", esp_err_to_name(b)); return -1; }
     int total = esp_https_ota_get_image_size(ota), last = -1;
+    set_pct(0);
     esp_err_t e;
     while ((e = esp_https_ota_perform(ota)) == ESP_ERR_HTTPS_OTA_IN_PROGRESS) {
         int got = esp_https_ota_get_image_len_read(ota);
         int pct = total > 0 ? (int)((int64_t)got * 100 / total) : 0;
+        set_pct(pct);
         if (pct / 10 != last / 10) {
             last = pct;
-            char t[48];
-            snprintf(t, sizeof(t), "Installing firmware: %d%%", pct);
-            report(LP_UPD_FIRMWARE, (uint8_t)pct, 0, 0, t);
+            report(LP_UPD_FIRMWARE, (uint8_t)pct, 0, 0, "Installing firmware");     /* the ring shows the % */
         }
     }
     int got = esp_https_ota_get_image_len_read(ota);
@@ -504,6 +525,8 @@ static void run_update(void)
     mkdir(DIR_ "/media", 0775);
 
     int total = 0, done = 0, changed = 0, failed = 0;
+    bool sizes_known = true;
+    s_all_bytes = s_done_bytes = 0;
     char failed_name[48] = "", failed_why[64] = "";
     cJSON *f;
     cJSON_ArrayForEach(f, files) {
@@ -514,8 +537,16 @@ static void run_update(void)
         snprintf(local, sizeof(local), DIR_ "/%s", path);
         struct stat st;
         const char *have = cJSON_GetStringValue(cJSON_GetObjectItem(sync, path));
-        if (!have || strcmp(have, rev) != 0 || stat(local, &st) != 0) total++;
+        if (!have || strcmp(have, rev) != 0 || stat(local, &st) != 0) {
+            total++;
+            const cJSON *sz = cJSON_GetObjectItem(f, "size");
+            if (cJSON_IsNumber(sz)) s_all_bytes += (int64_t)sz->valuedouble;
+            else sizes_known = false;
+        }
     }
+    if (!sizes_known) s_all_bytes = 0;
+    s_all_files = total;
+    s_done_files = 0;
     if (total) audio_stop();                        /* don't play a file while it's being replaced */
     bool journey_changed = false;
     cJSON_ArrayForEach(f, files) {
@@ -531,6 +562,8 @@ static void run_update(void)
         if (have && strcmp(have, rev) == 0 && stat(local, &st) == 0) continue;
         char t[64];
         snprintf(t, sizeof(t), "Downloading %d of %d", done + 1, total);
+        s_done_files = done;
+        files_pct(0, -1);
         report(LP_UPD_FILES, 0, (uint8_t)done, (uint8_t)total, t);
         const char *alt = cJSON_GetStringValue(cJSON_GetObjectItem(f, "alt"));
         long expect = cJSON_IsNumber(sz) ? (long)sz->valuedouble : -1;
@@ -543,6 +576,7 @@ static void run_update(void)
             if (attempt) { dns_public(); ESP_LOGW(TAG, "retrying %s (%d%s)", path, attempt + 1, use_alt ? ", fallback link" : ""); vTaskDelay(pdMS_TO_TICKS(1500 * attempt)); }
             got = http_get_file(url, local, expect, attempt > 0);
         }
+        if (expect > 0) s_done_bytes += expect;     /* done with this one, got or not */
         if (!got) {
             /* skip it and carry on: one bad file shouldn't hold back the rest, or the firmware.
              * Its rev isn't saved, so the next update tries it again. */
@@ -572,6 +606,7 @@ static void run_update(void)
         full_url(manager, fu, url, sizeof(url));
         char t[64];
         snprintf(t, sizeof(t), "Installing firmware %s...", fv);
+        set_pct(0);
         report(LP_UPD_FIRMWARE, 0, (uint8_t)changed, (uint8_t)total, t);
         int oe = ota_install(url);
         if (oe != 0 && !strncmp(s_ota_why, "start", 5)) { dns_public(); vTaskDelay(pdMS_TO_TICKS(2000)); oe = ota_install(url); }

@@ -80,7 +80,7 @@ static lv_obj_t *make_button(lv_obj_t *parent, const char *text, lv_event_cb_t c
     lv_obj_set_style_shadow_width(b, 0, 0);
     lv_obj_set_style_bg_color(b, COL_TAN, 0);
     lv_obj_set_style_radius(b, 28, 0);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *l = make_label(b, &lv_font_montserrat_20, COL_TEXT);
     lv_label_set_text(l, text);
     lv_obj_center(l);
@@ -103,33 +103,74 @@ static void back_cb(lv_event_t *e)
 }
 void ui_show_test(void)    { go_test_cb(NULL); }
 
-/* Update-only start: a plain screen with the update's progress line. */
-static lv_obj_t *s_upd_lbl;
+/* Update-only start: a ring round the edge that fills as the update goes, the percentage
+ * in the middle and what it's doing now. While there's no amount to show (joining Wi-Fi,
+ * asking the Manager) a short piece of the ring goes round instead. */
+static lv_obj_t *s_upd_lbl, *s_upd_title, *s_upd_pct, *s_upd_arc;
 static void upd_refresh_cb(lv_timer_t *t)
 {
+    static int spin, shown_pct = -2, shown_state = -1;
     char buf[sizeof(g_state.update_text)];
-    STATE_LOCK(); strlcpy(buf, g_state.update_text, sizeof(buf)); STATE_UNLOCK();
-    if (strcmp(lv_label_get_text(s_upd_lbl), buf)) lv_label_set_text(s_upd_lbl, buf);
+    int pct, state;
+    STATE_LOCK();
+    strlcpy(buf, g_state.update_text, sizeof(buf));
+    pct = g_state.update_pct;
+    state = g_state.update_state;
+    STATE_UNLOCK();
+    if (buf[0] && strcmp(lv_label_get_text(s_upd_lbl), buf)) lv_label_set_text(s_upd_lbl, buf);
+
+    const bool failed = state == LP_UPD_FAILED, ended = failed || state == LP_UPD_DONE || state == LP_UPD_CURRENT;
+    const bool new_state = state != shown_state;
+    if (new_state) {
+        shown_state = state;
+        lv_label_set_text(s_upd_title, failed ? "Update failed" : ended ? "Finished" : "Updating");
+        lv_obj_set_style_arc_color(s_upd_arc, failed ? COL_FAIL : COL_GOLD, LV_PART_INDICATOR);
+    }
+    if (pct < 0 && !ended) {
+        spin = (spin + 12) % 360;
+        lv_arc_set_angles(s_upd_arc, spin, (spin + 50) % 360);
+    } else if (pct != shown_pct || new_state) {
+        lv_arc_set_angles(s_upd_arc, 0, pct < 0 ? 360 : pct * 360 / 100);   /* failed before any amount: all red */
+    }
+    if (pct != shown_pct) {
+        shown_pct = pct;
+        if (pct < 0) lv_label_set_text(s_upd_pct, "");
+        else lv_label_set_text_fmt(s_upd_pct, "%d%%", pct);
+    }
 }
 void ui_show_update(void)
 {
+    STATE_LOCK(); g_state.update_pct = -1; STATE_UNLOCK();
     bsp_display_lock(-1);
     lv_obj_t *scr = lv_obj_create(NULL);
     lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
-    lv_obj_t *title = lv_label_create(scr);
-    lv_obj_set_style_text_font(title, &font_cinzel_30, 0);
-    lv_obj_set_style_text_color(title, lv_color_hex(0xD9A441), 0);
-    lv_label_set_text(title, "Updating");
-    lv_obj_align(title, LV_ALIGN_CENTER, 0, -60);
-    s_upd_lbl = lv_label_create(scr);
-    lv_obj_set_style_text_font(s_upd_lbl, &font_inter_22, 0);
-    lv_obj_set_style_text_color(s_upd_lbl, lv_color_hex(0xF3E6C4), 0);
-    lv_obj_set_style_text_align(s_upd_lbl, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+
+    s_upd_arc = lv_arc_create(scr);
+    lv_obj_remove_style(s_upd_arc, NULL, LV_PART_KNOB);
+    lv_obj_remove_flag(s_upd_arc, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(s_upd_arc, SCREEN_PX - 60, SCREEN_PX - 60);
+    lv_obj_center(s_upd_arc);
+    lv_arc_set_rotation(s_upd_arc, 270);             /* starts at the top */
+    lv_arc_set_bg_angles(s_upd_arc, 0, 360);
+    lv_arc_set_angles(s_upd_arc, 0, 0);
+    lv_obj_set_style_arc_width(s_upd_arc, 22, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(s_upd_arc, 22, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(s_upd_arc, lv_color_hex(0x2E2212), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(s_upd_arc, COL_GOLD, LV_PART_INDICATOR);
+
+    s_upd_title = make_label(scr, &font_cinzel_30, lv_color_hex(0xD9A441));
+    lv_label_set_text(s_upd_title, "Updating");
+    lv_obj_align(s_upd_title, LV_ALIGN_CENTER, 0, -110);
+    s_upd_pct = make_label(scr, &font_cinzel_56, COL_GOLD);
+    lv_label_set_text(s_upd_pct, "");
+    lv_obj_align(s_upd_pct, LV_ALIGN_CENTER, 0, -25);
+    s_upd_lbl = make_label(scr, &font_inter_22, lv_color_hex(0xF3E6C4));
     lv_obj_set_width(s_upd_lbl, 480);
     lv_label_set_long_mode(s_upd_lbl, LV_LABEL_LONG_WRAP);
     lv_label_set_text(s_upd_lbl, "Starting Wi-Fi...");
-    lv_obj_align(s_upd_lbl, LV_ALIGN_CENTER, 0, 20);
-    lv_timer_create(upd_refresh_cb, 300, NULL);
+    lv_obj_align(s_upd_lbl, LV_ALIGN_TOP_MID, 0, SCREEN_PX / 2 + 45);
+    lv_timer_create(upd_refresh_cb, 100, NULL);
     lv_screen_load(scr);
     bsp_display_unlock();
 }
@@ -174,16 +215,17 @@ static void lora_tap_cb(lv_event_t *e)
     audio_test_beep();
 }
 
-/* tap the Firmware row = Wi-Fi update now (same as Update on the Field dashboard) */
+/* the Update button = Wi-Fi update now (same as Update on the Field dashboard) */
 static void update_tap_cb(lv_event_t *e)
 {
     audio_test_beep();
     update_start();
 }
 
-/* Journey row: tap twice (within 4 s) = skip this step, like a leader's Skip.
+/* Skip step button: tap twice (within 4 s) = skip this step, like a leader's Skip.
  * Hold it 3 s = back to step 1, progress cleared. */
 static int64_t s_skip_armed_until;
+static lv_obj_t *s_skip_btn;
 static bool journey_ok(void)
 {
     bool active;
@@ -282,12 +324,6 @@ static void build_test(void)
 
     /* update messages are longer than the row: let that one scroll */
     lv_label_set_long_mode(row_val[R_FW], LV_LABEL_LONG_SCROLL_CIRCULAR);
-    lv_obj_add_flag(row_val[R_FW], LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(row_val[R_FW], update_tap_cb, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_add_flag(row_val[R_JOURNEY], LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(row_val[R_JOURNEY], journey_tap_cb, LV_EVENT_SHORT_CLICKED, NULL);
-    lv_obj_add_event_cb(row_val[R_JOURNEY], journey_hold_cb, LV_EVENT_LONG_PRESSED, NULL);
 
     lv_obj_add_flag(row_val[R_MAG], LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(row_val[R_MAG], cal_tap_cb, LV_EVENT_CLICKED, NULL);
@@ -301,7 +337,20 @@ static void build_test(void)
     for (int i = 0; i < 5; i++) {
         lv_obj_t *b = make_button(scr_test, names[i], cbs[i]);
         lv_obj_set_width(b, 100);                     /* five across still clear the round edge */
-        lv_obj_align(b, LV_ALIGN_BOTTOM_MID, -220 + i * 110, -126);
+        lv_obj_align(b, LV_ALIGN_TOP_MID, -220 + i * 110, 518 + UI_OFS);
+    }
+
+    /* The two that matter most get big buttons of their own, well apart (they used to be
+     * taps on the Journey and Firmware rows, 29 px tall and touching). */
+    s_skip_btn = make_button(scr_test, "Skip step", NULL);
+    lv_obj_add_event_cb(s_skip_btn, journey_tap_cb, LV_EVENT_SHORT_CLICKED, NULL);
+    lv_obj_add_event_cb(s_skip_btn, journey_hold_cb, LV_EVENT_LONG_PRESSED, NULL);
+    lv_obj_t *upd = make_button(scr_test, "Update", update_tap_cb);
+    lv_obj_t *big[2] = { s_skip_btn, upd };
+    for (int i = 0; i < 2; i++) {
+        lv_obj_set_size(big[i], 176, 72);
+        lv_obj_set_style_radius(big[i], 36, 0);
+        lv_obj_align(big[i], LV_ALIGN_TOP_MID, i ? 104 : -104, 586 + UI_OFS);
     }
 }
 
@@ -387,7 +436,7 @@ static void refresh_cb(lv_timer_t *t)
 
     set_row(R_LEDS, s.leds, s.leds == TEST_PASS ? "check colours by eye" : res_word(s.leds));
 
-    if (s.batt == TEST_PASS) snprintf(buf, sizeof(buf), "%.2f V", s.batt_v);
+    if (s.batt == TEST_PASS) snprintf(buf, sizeof(buf), "%d%%  (%.2f V)", s.batt_pct, s.batt_v);
     else snprintf(buf, sizeof(buf), "not wired");
     set_row(R_BATT, s.batt, buf);
 
@@ -404,15 +453,21 @@ static void refresh_cb(lv_timer_t *t)
     set_row(R_AUDIO, s.audio, s.audio == TEST_PASS ? "PASS" : s.audio == TEST_FAIL ? "FAIL" : "press Beep");
 
     if (!s.journey_active) snprintf(buf, sizeof(buf), "none loaded");
-    else if (esp_timer_get_time() / 1000 < s_skip_armed_until) snprintf(buf, sizeof(buf), "tap again to skip this step");
-    else if (s.stage) snprintf(buf, sizeof(buf), "step %d  (2 taps: skip, hold: restart)", s.stage);
+    else if (esp_timer_get_time() / 1000 < s_skip_armed_until) snprintf(buf, sizeof(buf), "tap again to skip step %d", s.stage);
+    else if (s.stage) snprintf(buf, sizeof(buf), "step %d  (hold Skip: restart)", s.stage);
     else snprintf(buf, sizeof(buf), "not started");
     set_row(R_JOURNEY, s.journey_active ? TEST_PASS : TEST_PENDING, buf);
+    {
+        const char *w = esp_timer_get_time() / 1000 < s_skip_armed_until ? "Tap again" : "Skip step";
+        lv_obj_t *l = lv_obj_get_child(s_skip_btn, 0);
+        if (strcmp(lv_label_get_text(l), w)) lv_label_set_text(l, w);
+        lv_obj_set_style_opa(s_skip_btn, s.journey_active ? LV_OPA_COVER : LV_OPA_50, 0);
+    }
 
     if (s.update_text[0])
         snprintf(buf, sizeof(buf), "%s: %s", s.fw_version, s.update_text);
     else
-        snprintf(buf, sizeof(buf), "%s %s  [%s]  last reset: %s  -  tap to update", s.fw_version, BOARD_NAME, s.ota_partition, logbuf_last_reset());
+        snprintf(buf, sizeof(buf), "%s %s  [%s]  last reset: %s", s.fw_version, BOARD_NAME, s.ota_partition, logbuf_last_reset());
     set_row(R_FW, s.update_state == LP_UPD_FAILED ? TEST_FAIL : TEST_PASS, buf);
 }
 

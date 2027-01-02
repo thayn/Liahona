@@ -46,9 +46,26 @@ static float batt_read(void)
     return (sum / 8) / 1000.0f * BATT_DIVIDER;
 }
 
+/* Charge left, estimated from the resting voltage of a single LiPo cell. Only a guide:
+ * it reads high while charging and dips a little when the speaker or radio is working. */
+static uint8_t batt_percent(float v)
+{
+    static const struct { float v; uint8_t pct; } c[] = {
+        { 3.30f, 0 }, { 3.50f, 3 }, { 3.61f, 5 }, { 3.69f, 10 }, { 3.73f, 20 }, { 3.77f, 30 }, { 3.80f, 40 },
+        { 3.84f, 50 }, { 3.87f, 60 }, { 3.95f, 70 }, { 4.02f, 80 }, { 4.11f, 90 }, { 4.19f, 100 },
+    };
+    const int n = sizeof c / sizeof c[0];
+    if (v <= c[0].v) return 0;
+    for (int i = 1; i < n; i++)
+        if (v < c[i].v)
+            return (uint8_t)(c[i - 1].pct + (c[i].pct - c[i - 1].pct) * (v - c[i - 1].v) / (c[i].v - c[i - 1].v) + 0.5f);
+    return 100;
+}
+
 static void inputs_task(void *arg)
 {
     int stable = gpio_get_level(LID_PIN), count = 0, tick = 0;
+    float avg = 0;                               /* smoothed volts, so the percentage doesn't flicker */
     STATE_LOCK(); g_state.lid_closed = (stable == LID_CLOSED_LEVEL); STATE_UNLOCK();
 
     while (1) {
@@ -69,8 +86,11 @@ static void inputs_task(void *arg)
         if (++tick >= 100) {                      /* battery once a second */
             tick = 0;
             float v = batt_read();
+            if (v < BATT_PRESENT_MIN_V) avg = 0;
+            else avg = avg > 0 ? avg + (v - avg) * 0.1f : v;
             STATE_LOCK();
             g_state.batt_v = v;
+            g_state.batt_pct = batt_percent(avg);
             g_state.batt = (v >= BATT_PRESENT_MIN_V) ? TEST_PASS : TEST_NA;
             STATE_UNLOCK();
         }

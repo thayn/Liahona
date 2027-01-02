@@ -58,6 +58,7 @@ static int  s_jump;               /* a tap asks to move to the next milestone */
 /* per-part working values */
 static bool  s_clip_started, s_compass_released, s_turned, s_prompting;
 static float s_h0;
+static int   s_page;              /* which half of 1 Nephi 16:10 is up */
 static int   s_turn_at, s_prompt_at, s_pulse_at, s_welcome_ring;
 static uint32_t s_tap_seq;
 static char  s_name[48];
@@ -149,7 +150,7 @@ static const char *V28[] = {
 /* Scripture a phrase at a time, one phrase per line, each fading in on its own. (No
  * colour tags: LVGL's tags break when a coloured run wraps onto the next line.)
  * `a` fades the whole verse in and out. */
-#define MAX_LINES 8
+#define MAX_LINES 4                /* a screenful at this size; longer verses take two pages */
 static lv_obj_t *s_line[MAX_LINES];
 
 static void reveal(const char **ph, int n, int t, float a)     /* t: ms into the reveal */
@@ -225,13 +226,23 @@ static void part_wake(void)
 
 static void part_record(void)
 {
-    const int n = sizeof V10 / sizeof V10[0], all = n * PHRASE_MS;
-    if (s_jump == 1 && s_t < all) { s_t = all; s_jump = 0; }       /* first tap: show it all */
-    reveal(V10, n, s_t, 1 - ramp(s_t, all + 5000, 700));
-    if (s_t >= all) {
-        show(s_ref, ramp(s_t, all, 800) * (1 - ramp(s_t, all + 5000, 700)));
+    /* two pages of four phrases, so the text can be big enough to read at arm's length */
+    const int n = MAX_LINES, pages = sizeof V10 / sizeof V10[0] / MAX_LINES, all = n * PHRASE_MS;
+    if (s_t == 0) s_page = 0;
+    const bool last = s_page == pages - 1;
+    const int hold = last ? 4000 : 2000;                           /* after the last phrase is up */
+    if (s_jump == 1 && s_t < all) { s_t = all; s_jump = 0; }       /* first tap: show the whole page */
+    const float away = 1 - ramp(s_t, all + hold, 700);
+    reveal(V10 + s_page * n, n, s_t, away);
+    if (last && s_t >= all) show(s_ref, ramp(s_t, all, 800) * away);
+    if (!last && (s_jump || s_t >= all + hold + 700)) {
+        s_page++;
+        s_jump = 0;
+        s_t = 0;                                                   /* the tick makes it 33: not the "first frame" */
+        reveal(V10 + s_page * n, n, 0, 0);
+        return;
     }
-    if (s_jump || s_t >= all + 5700) {
+    if (s_jump || s_t >= all + hold + 700) {
         go(clip_exists() ? S_CLIP : S_COMPASS);
     }
 }
@@ -495,17 +506,17 @@ void ui_intro_build(void)
     s_text = lv_obj_create(scr);                              /* a column of phrase lines */
     lv_obj_remove_style_all(s_text);
     lv_obj_remove_flag(s_text, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_size(s_text, 540, LV_SIZE_CONTENT);
+    lv_obj_set_size(s_text, 600, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(s_text, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(s_text, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(s_text, 6, 0);
+    lv_obj_set_style_pad_row(s_text, 10, 0);
     lv_obj_align(s_text, LV_ALIGN_CENTER, 0, -20);
     for (int i = 0; i < MAX_LINES; i++) {
         s_line[i] = lv_label_create(s_text);
-        lv_obj_set_style_text_font(s_line[i], &font_inter_22, 0);
+        lv_obj_set_style_text_font(s_line[i], &font_inter_36, 0);
         lv_obj_set_style_text_color(s_line[i], lv_color_hex(C_CREAM), 0);
         lv_obj_set_style_text_align(s_line[i], LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_set_width(s_line[i], 540);
+        lv_obj_set_width(s_line[i], 600);
         lv_label_set_long_mode(s_line[i], LV_LABEL_LONG_WRAP);
         lv_label_set_text(s_line[i], "");
     }

@@ -70,6 +70,7 @@ typedef struct {
     /* Wi-Fi update (update.c) */
     uint8_t  update_state;             /* lp_upd_state_t, 0 = never run */
     char     update_text[64];
+    int8_t   update_pct;               /* 0-100 for the progress ring, -1 = busy, no amount known */
     bool     dimmed;                   /* leader "dim" command */
 
     /* Lid switch */
@@ -82,6 +83,7 @@ typedef struct {
     /* Battery */
     test_result_t batt;
     float    batt_v;
+    uint8_t  batt_pct;                 /* estimated from the voltage (inputs.c) */
 
     /* SD card */
     test_result_t sd;
