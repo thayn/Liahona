@@ -106,6 +106,10 @@ Host test for the engine (no hardware): `make -C components/journey/test_host &&
 
 ## Wi-Fi updates (v0.5)
 
+**Update-only start (v0.6.2).** Pressing Update (self-test Firmware row, or the Field tab's radio command) restarts the ball into an update-only start: just the screen ("Updating" and a progress line), SD card, radio and Wi-Fi. No intro, journey, video, audio or sensors, so the download has the chip's memory to itself. When it's done the ball restarts normally (new firmware restarts by itself). A crash there just means a normal start next time.
+
+**Downloads come from the Manager's own address.** Media and firmware links point at the Manager (`/ballfile/...`, signed, checked at the edge), with the S3 link sent as a fallback (`alt`). Each file gets four tries: two on the Manager's address, then two on the fallback. Each try resumes where the last one stopped (HTTP Range), so a dropped connection doesn't start a big clip over.
+
 Once a ball is closed up, it can update itself: new journey, roster, audio and firmware, all from the Manager over Wi-Fi. LoRa only carries the "go" and the progress reports.
 
 ### One-time setup

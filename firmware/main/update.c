@@ -42,6 +42,7 @@
 #include "c6_update.h"
 #include "logbuf.h"
 #include "esp_heap_caps.h"
+#include "nvs.h"
 
 static const char *TAG = "update";
 
@@ -228,7 +229,11 @@ static void full_url(const char *manager, const char *u, char *out, size_t cap)
 
 static esp_err_t s_http_err;                        /* why the last open_get failed */
 
-static esp_http_client_handle_t open_get(const char *url)
+static esp_http_client_handle_t open_get_from(const char *url, long from);
+static esp_http_client_handle_t open_get(const char *url) { return open_get_from(url, 0); }
+
+/* from > 0: ask for the rest of the file only (HTTP Range), to resume a dropped download */
+static esp_http_client_handle_t open_get_from(const char *url, long from)
 {
     wifi_wait();
     s_http_err = ESP_OK;
@@ -239,6 +244,11 @@ static esp_http_client_handle_t open_get(const char *url)
     };
     esp_http_client_handle_t h = esp_http_client_init(&c);
     if (!h) { s_http_err = ESP_ERR_NO_MEM; return NULL; }
+    if (from > 0) {
+        char range[32];
+        snprintf(range, sizeof(range), "bytes=%ld-", from);
+        esp_http_client_set_header(h, "Range", range);
+    }
     if ((s_http_err = esp_http_client_open(h, 0)) != ESP_OK) {
         ESP_LOGW(TAG, "can't connect: %s", esp_err_to_name(s_http_err));
         esp_http_client_cleanup(h);
@@ -269,22 +279,33 @@ static char *http_get_text(const char *url, size_t max, int *status)
 
 static char s_get_why[64];                          /* why the last file download failed, for the screen */
 
-/* GET into a file on the SD card (temp name, then rename). expect = -1 if unknown. */
-static bool http_get_file(const char *url, const char *path, long expect)
+/* GET into a file on the SD card (temp name, then rename). expect = -1 if unknown.
+ * resume: keep what an earlier try of this same file left in <path>.part and ask only
+ * for the rest (the server answers 206); a 200 means it sent the whole file again. */
+static bool http_get_file(const char *url, const char *path, long expect, bool resume)
 {
-    esp_http_client_handle_t h = open_get(url);
+    char tmp[160];
+    snprintf(tmp, sizeof(tmp), "%s.part", path);
+    struct stat pst;
+    long have = 0;
+    if (resume && stat(tmp, &pst) == 0) have = (long)pst.st_size;
+    else unlink(tmp);
+    if (expect >= 0 && have > expect) { unlink(tmp); have = 0; }
+    if (expect >= 0 && have == expect) goto done;          /* the last try got it all but didn't finish up */
+
+    esp_http_client_handle_t h = open_get_from(url, have);
     if (!h) {
         snprintf(s_get_why, sizeof(s_get_why), "%.24s, RAM %uK", esp_err_to_name(s_http_err),
                  (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));
-        return false;
+        return false;                                       /* .part kept: the next try resumes */
     }
     int status = esp_http_client_get_status_code(h);
     snprintf(s_get_why, sizeof(s_get_why), "HTTP %d", status);
-    bool ok = status == 200;
-    char tmp[160];
-    snprintf(tmp, sizeof(tmp), "%s.part", path);
-    FILE *f = ok ? fopen(tmp, "wb") : NULL;
-    long total = 0;
+    if (status == 200) have = 0;                            /* whole file: start the temp file over */
+    bool ok = status == 200 || (status == 206 && have > 0);
+    if (have) ESP_LOGI(TAG, "resuming %s at %ld bytes (HTTP %d)", path, have, status);
+    FILE *f = ok ? fopen(tmp, have ? "ab" : "wb") : NULL;
+    long total = have;
     if (f) {
         static char chunk[4096];
         int r;
@@ -297,8 +318,18 @@ static bool http_get_file(const char *url, const char *path, long expect)
     } else if (ok) { ok = false; snprintf(s_get_why, sizeof(s_get_why), "SD card: can't create file"); }
     esp_http_client_close(h);
     esp_http_client_cleanup(h);
-    if (ok && expect >= 0 && total != expect) { snprintf(s_get_why, sizeof(s_get_why), "size %ld, expected %ld", total, expect); ESP_LOGW(TAG, "%s: got %ld bytes, expected %ld", path, total, expect); ok = false; }
-    if (!ok) { unlink(tmp); ESP_LOGW(TAG, "download failed (%d, %s): %s", status, s_get_why, path); return false; }
+    if (!ok) {
+        ESP_LOGW(TAG, "download stopped (%d, %s): %s, %ld bytes kept", status, s_get_why, path, total);
+        if (status != 200 && status != 206) unlink(tmp);    /* an error page, not our file */
+        return false;
+    }
+    if (expect >= 0 && total != expect) {
+        snprintf(s_get_why, sizeof(s_get_why), "size %ld, expected %ld", total, expect);
+        ESP_LOGW(TAG, "%s: got %ld bytes, expected %ld", path, total, expect);
+        if (total > expect) unlink(tmp);                    /* too long: wrong file, start over */
+        return false;
+    }
+done:
     unlink(path);
     if (rename(tmp, path) != 0) {
         /* e.g. an old copy put on the card by hand that can't be replaced (read-only) */
@@ -501,11 +532,16 @@ static void run_update(void)
         char t[64];
         snprintf(t, sizeof(t), "Downloading %d of %d", done + 1, total);
         report(LP_UPD_FILES, 0, (uint8_t)done, (uint8_t)total, t);
-        full_url(manager, u, url, sizeof(url));
+        const char *alt = cJSON_GetStringValue(cJSON_GetObjectItem(f, "alt"));
+        long expect = cJSON_IsNumber(sz) ? (long)sz->valuedouble : -1;
         bool got = false;
-        for (int attempt = 0; attempt < 3 && !got; attempt++) {     /* a dropped link usually works next time */
-            if (attempt) { dns_public(); ESP_LOGW(TAG, "retrying %s (%d)", path, attempt + 1); vTaskDelay(pdMS_TO_TICKS(2000 * attempt)); }
-            got = http_get_file(url, local, cJSON_IsNumber(sz) ? (long)sz->valuedouble : -1);
+        /* four tries, each picking up where the last one stopped: two on the Manager's own
+         * address, then two on the fallback link (the S3 bucket) if the Manager sent one */
+        for (int attempt = 0; attempt < 4 && !got; attempt++) {
+            bool use_alt = alt && attempt >= 2;
+            full_url(manager, use_alt ? alt : u, url, sizeof(url));
+            if (attempt) { dns_public(); ESP_LOGW(TAG, "retrying %s (%d%s)", path, attempt + 1, use_alt ? ", fallback link" : ""); vTaskDelay(pdMS_TO_TICKS(1500 * attempt)); }
+            got = http_get_file(url, local, expect, attempt > 0);
         }
         if (!got) {
             /* skip it and carry on: one bad file shouldn't hold back the rest, or the firmware.
@@ -539,6 +575,12 @@ static void run_update(void)
         report(LP_UPD_FIRMWARE, 0, (uint8_t)changed, (uint8_t)total, t);
         int oe = ota_install(url);
         if (oe != 0 && !strncmp(s_ota_why, "start", 5)) { dns_public(); vTaskDelay(pdMS_TO_TICKS(2000)); oe = ota_install(url); }
+        const char *fa = cJSON_GetStringValue(cJSON_GetObjectItem(fw, "alt"));
+        if (oe != 0 && fa) {                          /* the Manager's address failed: try the fallback link */
+            ESP_LOGW(TAG, "firmware: %s, trying the fallback link", s_ota_why);
+            full_url(manager, fa, url, sizeof(url));
+            oe = ota_install(url);
+        }
         if (oe != 0) {
             cJSON_Delete(m);
             wifi_wait(); logbuf_upload(manager, ball_key, ball);      /* while Wi-Fi is still up */
@@ -585,9 +627,42 @@ static void update_task(void *arg)
     vTaskDelete(NULL);
 }
 
+/* Update-only mode. Pressing Update (or the radio command) doesn't update in place:
+ * it restarts the ball into a start-up that runs only the screen, SD card, radio and
+ * Wi-Fi (main.c), so the download has the chip's memory to itself. The flag is cleared
+ * as soon as it's read, so a crash there just means a normal start next time. */
+static bool s_update_mode;
+
+bool update_mode_requested(void)
+{
+    nvs_handle_t h;
+    uint8_t v = 0;
+    if (nvs_open("update", NVS_READWRITE, &h) != ESP_OK) return false;
+    nvs_get_u8(h, "mode", &v);
+    if (v) { nvs_erase_key(h, "mode"); nvs_commit(h); }
+    nvs_close(h);
+    s_update_mode = v != 0;
+    return s_update_mode;
+}
+
+bool update_mode(void) { return s_update_mode; }
+
 void update_start(void)
 {
     if (s_busy || c6_update_busy()) { lora_send_update(LP_UPD_FAILED, LP_UPE_BUSY, 0, 0, esp_app_get_description()->version); return; }
+    if (!s_update_mode) {
+        nvs_handle_t h;
+        if (nvs_open("update", NVS_READWRITE, &h) == ESP_OK) {
+            nvs_set_u8(h, "mode", 1);
+            nvs_commit(h);
+            nvs_close(h);
+            update_confirm_boot();                  /* new firmware on trial: keep it, or the restart undoes it */
+            report(LP_UPD_WIFI, 0, 0, 0, "Restarting to update...");
+            vTaskDelay(pdMS_TO_TICKS(800));         /* let the radio send it */
+            esp_restart();
+        }
+        /* no NVS: fall through and update in place */
+    }
     s_busy = true;
     if (xTaskCreate(update_task, "update", 12288, NULL, 3, NULL) != pdPASS) s_busy = false;
 }

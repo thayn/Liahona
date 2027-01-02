@@ -100,6 +100,8 @@ void app_main(void)
         nvs_flash_init();
     }
     firmware_info();
+    const bool upd_mode = update_mode_requested();
+    if (upd_mode) ESP_LOGW(TAG, "update-only start: screen, SD card, radio and Wi-Fi only");
 
     /* Shared I2C bus (touch, codec, GPS, compass, NFC). A restart doesn't power-cycle the
      * devices, so one stuck mid-byte (holding SDA low) would make the touch screen
@@ -116,6 +118,19 @@ void app_main(void)
     }
     bsp_display_backlight_on();
     ui_start();
+
+    if (upd_mode) {
+        /* Update-only: nothing else starts (no intro, journey, video, audio, sensors),
+         * so the download has the memory to itself. Then a normal restart. */
+        ui_show_update();
+        storage_start();
+        lora_start();                                /* progress reports to the Field tab */
+        update_start();
+        vTaskDelay(pdMS_TO_TICKS(500));
+        while (update_busy()) vTaskDelay(pdMS_TO_TICKS(500));   /* new firmware restarts by itself */
+        vTaskDelay(pdMS_TO_TICKS(5000));             /* leave the result on screen */
+        esp_restart();
+    }
 
     /* Hardware modules. Each runs in its own task and reports into g_state,
      * so one missing part never stops the others. */

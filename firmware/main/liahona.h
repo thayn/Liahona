@@ -159,6 +159,7 @@ void ui_journey_tick(void);
 void ui_journey_show(void);
 bool ui_journey_is_active_screen(void);
 void ui_show_test(void);                          /* ui.c */
+void ui_show_update(void);                        /* ui.c: update-only start's progress screen */
 
 /* Intro ("awakening") sequence, ui_intro.c. Settings in liahona/intro.txt on the SD card. */
 void ui_intro_build(void);

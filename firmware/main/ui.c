@@ -102,6 +102,37 @@ static void back_cb(lv_event_t *e)
     if (j) ui_journey_show(); else go_compass_cb(e);
 }
 void ui_show_test(void)    { go_test_cb(NULL); }
+
+/* Update-only start: a plain screen with the update's progress line. */
+static lv_obj_t *s_upd_lbl;
+static void upd_refresh_cb(lv_timer_t *t)
+{
+    char buf[sizeof(g_state.update_text)];
+    STATE_LOCK(); strlcpy(buf, g_state.update_text, sizeof(buf)); STATE_UNLOCK();
+    if (strcmp(lv_label_get_text(s_upd_lbl), buf)) lv_label_set_text(s_upd_lbl, buf);
+}
+void ui_show_update(void)
+{
+    bsp_display_lock(-1);
+    lv_obj_t *scr = lv_obj_create(NULL);
+    lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
+    lv_obj_t *title = lv_label_create(scr);
+    lv_obj_set_style_text_font(title, &font_cinzel_30, 0);
+    lv_obj_set_style_text_color(title, lv_color_hex(0xD9A441), 0);
+    lv_label_set_text(title, "Updating");
+    lv_obj_align(title, LV_ALIGN_CENTER, 0, -60);
+    s_upd_lbl = lv_label_create(scr);
+    lv_obj_set_style_text_font(s_upd_lbl, &font_inter_22, 0);
+    lv_obj_set_style_text_color(s_upd_lbl, lv_color_hex(0xF3E6C4), 0);
+    lv_obj_set_style_text_align(s_upd_lbl, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_width(s_upd_lbl, 480);
+    lv_label_set_long_mode(s_upd_lbl, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(s_upd_lbl, "Starting Wi-Fi...");
+    lv_obj_align(s_upd_lbl, LV_ALIGN_CENTER, 0, 20);
+    lv_timer_create(upd_refresh_cb, 300, NULL);
+    lv_screen_load(scr);
+    bsp_display_unlock();
+}
 void ui_show_compass(void) { go_compass_cb(NULL); }
 bool ui_compass_is_active(void) { return scr_compass && lv_screen_active() == scr_compass; }
 static void beep_cb(lv_event_t *e)       { audio_test_beep(); }
