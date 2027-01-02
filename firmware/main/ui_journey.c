@@ -2,7 +2,8 @@
  * Journey screen: "the writing upon the ball". Shows the current stage, task text,
  * answer buttons, hints, countdowns and roll-call progress from the journey engine.
  *
- * Layout: one centred, scrollable column sized for the round 720 px glass.
+ * Layout: one column, centred up and down on the round glass. When it's too tall to
+ * fit, it tightens (smaller buttons and gaps, no small heading) and only then scrolls.
  * Long-press anywhere for the self-test page; "Compass" opens the compass when a
  * place has coordinates (tap the compass to come back).
  */
@@ -25,6 +26,8 @@
 #define C_DIM     0x5E554A
 #define C_GOOD    0x8FC46A
 #define C_WARN    0xE0794F
+#define COL_H     (SCREEN_PX - 40)     /* the column: nearly the whole screen, top to bottom */
+#define FIT_H     640                  /* content taller than this reaches the narrow ends of the circle */
 
 static lv_obj_t *scr, *col;
 static lv_obj_t *lbl_step, *lbl_title, *lbl_head, *lbl_ref, *lbl_body, *lbl_count, *lbl_status, *lbl_hint;
@@ -147,13 +150,13 @@ void ui_journey_build(void)
 
     col = lv_obj_create(scr);
     lv_obj_remove_style_all(col);
-    lv_obj_set_size(col, 540, 640);
+    lv_obj_set_size(col, 560, COL_H);
     lv_obj_center(col);
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(col, 14, 0);
-    lv_obj_set_style_pad_top(col, 70, 0);
-    lv_obj_set_style_pad_bottom(col, 90, 0);
+    lv_obj_set_style_pad_top(col, 60, 0);          /* fit() sets these to centre the content */
+    lv_obj_set_style_pad_bottom(col, 60, 0);
     lv_obj_set_scroll_dir(col, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(col, LV_SCROLLBAR_MODE_OFF);
     lv_obj_add_event_cb(col, long_cb, LV_EVENT_LONG_PRESSED, NULL);
@@ -197,6 +200,56 @@ void ui_journey_build(void)
     lv_timer_create(tick_cb, 100, NULL);
 }
 
+/* ---------------------------------------------------------------- fit */
+/* The column spans nearly the whole screen; content is centred in it. On a round
+ * screen the ends are narrow, so the content should stay within about FIT_H of the
+ * middle: tighten first, then scroll (from the top) if it still doesn't fit. */
+static void button_size(lv_obj_t *box, bool tight)
+{
+    for (uint32_t i = 0; i < lv_obj_get_child_count(box); i++) {
+        lv_obj_t *b = lv_obj_get_child(box, i);
+        lv_obj_set_style_min_height(b, tight ? 50 : 64, 0);
+        lv_obj_set_style_pad_ver(b, tight ? 6 : 12, 0);
+    }
+    lv_obj_set_style_pad_row(box, tight ? 8 : 12, 0);
+}
+
+static int content_h(void)
+{
+    lv_obj_update_layout(col);
+    int h = 0, n = 0;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(col); i++) {
+        lv_obj_t *c = lv_obj_get_child(col, i);
+        if (lv_obj_has_flag(c, LV_OBJ_FLAG_HIDDEN)) continue;
+        h += lv_obj_get_height(c);
+        n++;
+    }
+    return h + (n > 1 ? (n - 1) * lv_obj_get_style_pad_row(col, 0) : 0);
+}
+
+static bool s_head_wanted;
+static int  s_fit_sig = -1;              /* the small heading ("QUESTION") has text */
+static void fit(void)
+{
+    /* roomy first */
+    lv_obj_set_style_pad_row(col, 14, 0);
+    button_size(box_choices, false);
+    button_size(row_actions, false);
+    if (s_head_wanted) lv_obj_remove_flag(lbl_head, LV_OBJ_FLAG_HIDDEN);
+    int h = content_h();
+    if (h > FIT_H) {                    /* tight */
+        lv_obj_set_style_pad_row(col, 8, 0);
+        button_size(box_choices, true);
+        button_size(row_actions, true);
+        lv_obj_add_flag(lbl_head, LV_OBJ_FLAG_HIDDEN);
+        h = content_h();
+    }
+    int top = h < COL_H - 80 ? (COL_H - h) / 2 : 40;
+    lv_obj_set_style_pad_top(col, top, 0);
+    lv_obj_set_style_pad_bottom(col, 40, 0);
+    lv_obj_scroll_to_y(col, 0, LV_ANIM_OFF);
+}
+
 /* ---------------------------------------------------------------- picture */
 #define PIC_W 440                                  /* fits inside the round screen with the text */
 #define PIC_H 300
@@ -233,6 +286,7 @@ static void rebuild(const jv_view_t *v)
     snprintf(head, sizeof(head), "%s", v->heading);
     for (char *p = head; *p; p++) if (*p >= 'a' && *p <= 'z') *p -= 32;
     set_text(lbl_head, head);
+    s_head_wanted = head[0] != 0;
     set_text(lbl_ref, v->ref);
     set_text(lbl_body, v->body);
     set_text(lbl_hint, v->hint);
@@ -249,7 +303,7 @@ static void rebuild(const jv_view_t *v)
     lv_obj_set_style_text_color(lbl_body, lv_color_hex(dark ? C_DIM : C_CREAM), 0);
     lv_obj_set_style_text_color(lbl_title, lv_color_hex(dark ? C_DIM : C_GOLD), 0);
     lv_obj_set_style_text_color(lbl_count, lv_color_hex(dark ? C_MUTED : C_GOLD), 0);
-    lv_obj_scroll_to_y(col, 0, LV_ANIM_OFF);
+    s_fit_sig = -1;                     /* re-fit on the next tick, once the buttons below are set */
 }
 
 void ui_journey_tick(void)
@@ -281,6 +335,9 @@ void ui_journey_tick(void)
     show(btn_cont, v.can_continue);
     show(row_actions, v.can_hint || v.can_replay || v.can_continue);
     show(btn_compass, false);   /* travel lives on the compass screen now: no switching back and forth */
+    /* re-centre when anything that changes the height changes */
+    int sig = (int)strlen(v.status) * 16 + (v.can_hint ? 1 : 0) + (v.can_replay ? 2 : 0) + (v.can_continue ? 4 : 0) + (cd[0] ? 8 : 0);
+    if (sig != s_fit_sig) { s_fit_sig = sig; fit(); }
 
     /* A travel task with a place to point at is done entirely on the compass
      * screen: go there when it starts, come back when it ends (arrived by GPS,
