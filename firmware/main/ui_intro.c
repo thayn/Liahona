@@ -292,7 +292,7 @@ static void part_compass(void)
     /* Say exactly what to do: hold it flat and turn around, and watch the gold spindle
      * stay pointing the same way while everything else swings. */
     if (s_t >= 9000 && !s_turned) {
-        cap = s_t < 12500 ? "Hold it flat and turn around" : "Watch the gold spindle";
+        cap = s_t < 12500 ? "Hold the Liahona flat and turn around" : "Watch the gold spindle";
         if (s_turn_at == 0) { s_turn_at = -1; s_h0 = ui_compass_heading(); }
         float d = fabsf(fmodf(ui_compass_heading() - s_h0 + 540.0f, 360.0f) - 180.0f);
         if (d > 60 || s_t > 9000 + 12000) { s_turned = true; s_turn_at = s_t; }
