@@ -128,7 +128,8 @@ static void play_one(void)
     }
     int64_t t0 = esp_timer_get_time() / 1000;            /* clip time 0 on the timer (used without sound) */
     if (synced) t0 -= audio_clock_ms();
-    ESP_LOGI(TAG, synced ? "following the sound (%d ms to start)" : "no sound: on the timer", (int)(t0 - asked));
+    if (synced) ESP_LOGI(TAG, "following the sound (%d ms to start)", (int)(esp_timer_get_time() / 1000 - asked));
+    else ESP_LOGI(TAG, "no sound: on the timer");
     int k = 0, shown = 0, dropped = 0;
     const int frame_ms = 1000 / hd.fps;
     #define CLIP_NOW() ({ int c_ = synced ? audio_clock_ms() : AUDIO_CLOCK_NONE; \
