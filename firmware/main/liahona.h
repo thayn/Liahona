@@ -150,6 +150,8 @@ void audio_test_beep(void);                       /* plays a short tone (non-blo
 void audio_play(const char *file, int start_ms, int dur_ms);   /* media file name or full path */
 void audio_stop(void);
 bool audio_busy(void);
+#define AUDIO_CLOCK_NONE (-100000)
+int  audio_clock_ms(void);        /* ms into the playing file, as heard; AUDIO_CLOCK_NONE if none */
 void audio_tap_sound(void);
 void audio_intro_sound(int which);                /* 0 awakening, 1 reveal chord, 2 welcome sparkle */
 int  audio_get_volume(void);                      /* 0-100 */

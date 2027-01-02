@@ -175,6 +175,22 @@ static void intro_sound(int which)
 
 /* ---------------------------------------------------------------- output with fades */
 typedef struct { long played, total; } outpos_t;
+
+/* The sound clock, for the video player to follow: how far into the current file the
+ * speaker has got. Samples handed to the codec sit in its DMA buffer for a while before
+ * they're heard, so subtract that, and run on the timer between writes. */
+#define AUDIO_LATENCY_MS 60
+static volatile bool    s_clk_on;        /* a file is playing and the clock is running */
+static volatile int64_t s_clk_written;   /* samples handed to the codec so far */
+static volatile int64_t s_clk_us;        /* when the last write returned */
+int audio_clock_ms(void)
+{
+    if (!s_clk_on || !s_rate || !s_clk_written) return AUDIO_CLOCK_NONE;
+    int64_t written_ms = s_clk_written * 1000 / s_rate, t = s_clk_us;
+    int64_t ms = written_ms - AUDIO_LATENCY_MS + (esp_timer_get_time() - t) / 1000;
+    if (ms > written_ms) ms = written_ms;
+    return (int)ms;                          /* negative: started, not heard yet */
+}
 static float s_env;                    /* peak follower for levelling (reset per file) */
 
 /* Write mono samples, fading in at the start and out at the end of the window. */
@@ -201,6 +217,8 @@ static void out_mono(int16_t *s, int n, outpos_t *o)
     }
     esp_codec_dev_write(s_spk, s, n * sizeof(int16_t));
     o->played += n;
+    s_clk_us = esp_timer_get_time();
+    s_clk_written = o->played;
 }
 
 static void silence_tail(void)
@@ -331,10 +349,13 @@ static void play_file(const audio_req_t *r)
     FILE *f = fopen(r->path, "rb");
     if (!f) { ESP_LOGW(TAG, "can't open %s (is it on the SD card? only MP3 and WAV are sent to the ball)", r->path); return; }
     ESP_LOGI(TAG, "playing %s from %d ms for %d ms", r->path, r->start_ms, r->dur_ms);
+    s_clk_written = 0;
+    s_clk_on = true;
     const char *dot = strrchr(r->path, '.');
     if (dot && (!strcasecmp(dot, ".wav"))) play_wav(f, r->start_ms, r->dur_ms);
     else play_mp3(f, r->start_ms, r->dur_ms);
     fclose(f);
+    s_clk_on = false;
     silence_tail();
 }
 

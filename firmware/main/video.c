@@ -113,20 +113,37 @@ static void play_one(void)
     bsp_display_unlock();
 
     ESP_LOGI(TAG, "playing %s: %ux%u, %u frames at %u fps", path, hd.w, hd.h, (unsigned)hd.frames, hd.fps);
+    /* The picture follows the sound: each frame goes up when the speaker reaches its
+     * time. (Starting a timer when the sound was only asked for ran the picture ahead:
+     * opening the .wav on the SD card and filling the codec takes a while.) A silent
+     * clip, or sound that stops early, runs on the timer instead. */
     audio_play(wav, 0, (int)hd.duration_ms + 500);       /* missing .wav = a silent clip, that's fine */
-    int64_t t0 = esp_timer_get_time() / 1000;
+    int64_t asked = esp_timer_get_time() / 1000;
+    bool synced = false;
+    while (!s_stop && esp_timer_get_time() / 1000 < asked + 1500) {   /* wait for the sound to be heard */
+        int c = audio_clock_ms();
+        if (c != AUDIO_CLOCK_NONE && c >= 0) { synced = true; break; }
+        if (c == AUDIO_CLOCK_NONE && !audio_busy() && esp_timer_get_time() / 1000 > asked + 400) break;   /* no sound file */
+        vTaskDelay(pdMS_TO_TICKS(2));
+    }
+    int64_t t0 = esp_timer_get_time() / 1000;            /* clip time 0 on the timer (used without sound) */
+    if (synced) t0 -= audio_clock_ms();
+    ESP_LOGI(TAG, synced ? "following the sound (%d ms to start)" : "no sound: on the timer", (int)(t0 - asked));
     int k = 0, shown = 0, dropped = 0;
     const int frame_ms = 1000 / hd.fps;
+    #define CLIP_NOW() ({ int c_ = synced ? audio_clock_ms() : AUDIO_CLOCK_NONE; \
+        int64_t n_ = esp_timer_get_time() / 1000 - t0; \
+        if (c_ != AUDIO_CLOCK_NONE) t0 = esp_timer_get_time() / 1000 - c_;  /* keep the timer on the sound */ \
+        c_ != AUDIO_CLOCK_NONE ? (int64_t)c_ : n_; })
     for (uint32_t i = 0; i < hd.frames && !s_stop; i++) {
-        int64_t due = t0 + (int64_t)i * 1000 / hd.fps;
-        int64_t now = esp_timer_get_time() / 1000;
+        int64_t due = (int64_t)i * 1000 / hd.fps;        /* ms into the clip */
+        int64_t now = CLIP_NOW();
         if (now > due + frame_ms && i + 1 < hd.frames) { dropped++; continue; }
         uint32_t off = idx[i * 2], sz = idx[i * 2 + 1];
         if (fseek(f, off, SEEK_SET) || fread(in, 1, sz, f) != sz) break;
         uint32_t w, h, stride;
         if (!ball_jpeg_decode_into(in, sz, buf[k], cap_out, &w, &h, &stride)) { dropped++; continue; }
-        now = esp_timer_get_time() / 1000;
-        if (due > now) vTaskDelay(pdMS_TO_TICKS(due - now));
+        while (!s_stop && (now = CLIP_NOW()) < due) vTaskDelay(pdMS_TO_TICKS(due - now > 20 ? 10 : 1));
         bsp_display_lock(-1);
         lv_image_cache_drop(&dsc[k]);
         dsc[k].header.magic = LV_IMAGE_HEADER_MAGIC;
@@ -143,7 +160,7 @@ static void play_one(void)
         shown++;
     }
     /* let the sound finish with the last frame on screen */
-    while (!s_stop && audio_busy() && esp_timer_get_time() / 1000 < t0 + hd.duration_ms + 800) vTaskDelay(pdMS_TO_TICKS(20));
+    while (!s_stop && audio_busy() && esp_timer_get_time() / 1000 < t0 + (int64_t)hd.duration_ms + 800) vTaskDelay(pdMS_TO_TICKS(20));
     if (s_stop) { ESP_LOGI(TAG, "stopped: cutting the sound"); audio_stop(); }
     ESP_LOGI(TAG, "done: %d shown, %d dropped", shown, dropped);
 
