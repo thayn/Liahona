@@ -174,6 +174,10 @@ void intro_lid_check(void);                       /* called ~5x a second: "lid" 
 bool journey_ui_name_for_tag(const char *uid, char *out, size_t cap);   /* roster name, journey_port.c */
 void ui_compass_intro(bool on);                   /* ui_compass.c: hand the compass to the intro */
 void ui_compass_intro_set(float reveal, bool gold_free, float gold_bearing, const char *caption);
+void ui_compass_intro_fade(float a);   /* 0..1: fade the whole dial (the intro's way out) */
+const void *ui_compass_bg(void);       /* the dial's background picture, shared with the intro */
 float ui_compass_heading(void);                   /* smoothed true heading, degrees */
 void ui_show_compass(void);
+void ui_boot_done(void);
+void ui_show_compass_plain(void);  /* no load animation (call with the LVGL lock held) */          /* after intro_boot(): leave the black boot screen for the compass */
 bool ui_compass_is_active(void);

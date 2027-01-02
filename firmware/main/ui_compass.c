@@ -64,10 +64,14 @@ static float s_drawn_heading = 999, s_drawn_target = 999;
 /* intro mode (ui_intro.c): the dial draws itself, the spindles spin and settle */
 static bool  s_intro;
 static float s_reveal = 1;       /* 0..1: how much of the dial is drawn */
+static float s_fade = 1;         /* 0..1: the whole dial's opacity (the intro fades it out at the end) */
+#define FO(o) ((lv_opa_t)((o) * s_fade))
 static float s_spin;             /* extra turn on both spindles, decays to 0 */
 static bool  s_gold_free;        /* gold spindle released to point "the way" */
 static float s_gold_bearing;     /* that way, true bearing in degrees */
 static lv_obj_t *s_lbl_intro;
+static char  s_cap_want[64];            /* the caption asked for; the shown one fades across to it */
+static float s_cap_a;                   /* how far the shown caption is faded in, 0..1 */
 
 /* ------------------------------------------------------------------ */
 /* Background: rendered once, pixel by pixel                           */
@@ -143,7 +147,7 @@ static void tri(lv_layer_t *L, lv_point_precise_t a, lv_point_precise_t b, lv_po
     lv_draw_triangle_dsc_init(&d);
     d.p[0] = a; d.p[1] = b; d.p[2] = c;
     d.color = lv_color_hex(col);
-    d.opa = opa;
+    d.opa = FO(opa);
     lv_draw_triangle(L, &d);
 }
 
@@ -168,6 +172,7 @@ static void letter(lv_layer_t *L, const char *txt, const lv_font_t *f, uint32_t 
     d.color = lv_color_hex(col);
     d.text = txt;
     d.align = LV_TEXT_ALIGN_CENTER;
+    d.opa = FO(LV_OPA_COVER);
     int x = (int)(CX + sinf(ang * DEG) * r);
     int y = (int)(CY - cosf(ang * DEG) * r);
     int h = lv_font_get_line_height(f);
@@ -186,7 +191,7 @@ static void draw_cb(lv_event_t *e)
     lv_draw_line_dsc_t ln;
     lv_draw_line_dsc_init(&ln);
     ln.color = lv_color_hex(C_GLOW);
-    ln.opa = 190;
+    ln.opa = FO(190);
     ln.width = 4;
     ln.round_start = ln.round_end = 1;
     for (int i = 0; i < ticks; i++) {
@@ -226,6 +231,8 @@ static void draw_cb(lv_event_t *e)
     hub.bg_color = lv_color_hex(C_HUB);
     hub.border_color = lv_color_hex(C_HUB_EDGE);
     hub.border_width = 4;
+    hub.bg_opa = FO(LV_OPA_COVER);
+    hub.border_opa = FO(LV_OPA_COVER);
     lv_area_t ha = { CX - 17, CY - 17, CX + 17, CY + 17 };
     lv_draw_rect(L, &hub, &ha);
 }
@@ -354,20 +361,44 @@ void ui_compass_intro(bool on)
     s_gold_free = false;
     s_spin = on ? 1080.0f : 0;                 /* three fast turns, slowing to a stop */
     s_reveal = on ? 0 : 1;
+    s_fade = 1;
     s_target = -s_heading;
+    s_cap_want[0] = 0;
+    s_cap_a = 0;
     if (s_lbl_intro) {
         lv_label_set_text(s_lbl_intro, "");
+        lv_obj_set_style_opa(s_lbl_intro, LV_OPA_COVER, 0);
         if (on) lv_obj_remove_flag(s_lbl_intro, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(s_lbl_intro, LV_OBJ_FLAG_HIDDEN);
     }
     if (on) ui_compass_journey(NULL);
 }
+
+void ui_compass_intro_fade(float a) { s_fade = a < 0 ? 0 : a > 1 ? 1 : a; }
+const void *ui_compass_bg(void) { return s_bg; }
 
 void ui_compass_intro_set(float reveal, bool gold_free, float gold_bearing, const char *caption)
 {
     s_reveal = reveal < 0 ? 0 : reveal > 1 ? 1 : reveal;
     if (gold_free && !s_gold_free) s_gold_bearing = gold_bearing;
     s_gold_free = gold_free;
-    if (s_lbl_intro && caption && strcmp(lv_label_get_text(s_lbl_intro), caption)) lv_label_set_text(s_lbl_intro, caption);
+    if (!s_lbl_intro) return;
+    if (caption) strlcpy(s_cap_want, caption, sizeof s_cap_want);
+    /* crossfade: the old caption fades out (~250 ms), then the new one fades in (~400 ms) */
+    const char *shown = lv_label_get_text(s_lbl_intro);
+    if (strcmp(shown, s_cap_want)) {
+        s_cap_a -= 0.14f;
+        if (s_cap_a <= 0) { s_cap_a = 0; lv_label_set_text(s_lbl_intro, s_cap_want); }
+    } else if (s_cap_want[0]) {
+        s_cap_a += 0.09f;
+        if (s_cap_a > 1) s_cap_a = 1;
+    }
+    float a = s_cap_a * s_reveal * s_fade;
+    if (!lv_label_get_text(s_lbl_intro)[0] || a <= 0.01f) { lv_obj_add_flag(s_lbl_intro, LV_OBJ_FLAG_HIDDEN); return; }
+    lv_obj_remove_flag(s_lbl_intro, LV_OBJ_FLAG_HIDDEN);
+    /* per-part opacity (cheap), not whole-object opacity (slow in software) */
+    lv_obj_set_style_text_opa(s_lbl_intro, (lv_opa_t)(255 * a), 0);
+    lv_obj_set_style_bg_opa(s_lbl_intro, (lv_opa_t)(215 * a), 0);
+    lv_obj_set_style_border_opa(s_lbl_intro, (lv_opa_t)(110 * a), 0);
 }
 
 void ui_compass_build(lv_obj_t *scr)
@@ -420,15 +451,25 @@ void ui_compass_build(lv_obj_t *scr)
     lv_label_set_text(s_lbl_jstat, "");
     lv_obj_align(s_lbl_jstat, LV_ALIGN_TOP_MID, 0, 230);
 
-    /* intro captions, over the needles, below the hub */
+    /* intro captions, on a dark pill over the needles so a passing needle never
+     * crosses the words; low on the dial, below the hub */
     s_lbl_intro = lv_label_create(scr);
     lv_obj_set_style_text_font(s_lbl_intro, &font_cinzel_30, 0);
     lv_obj_set_style_text_color(s_lbl_intro, lv_color_hex(C_CREAM), 0);
     lv_obj_set_style_text_align(s_lbl_intro, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_width(s_lbl_intro, 460);
+    lv_obj_set_style_bg_color(s_lbl_intro, lv_color_hex(0x070B14), 0);
+    lv_obj_set_style_bg_opa(s_lbl_intro, 0, 0);
+    lv_obj_set_style_border_color(s_lbl_intro, lv_color_hex(C_GLOW), 0);
+    lv_obj_set_style_border_width(s_lbl_intro, 1, 0);
+    lv_obj_set_style_border_opa(s_lbl_intro, 0, 0);
+    lv_obj_set_style_radius(s_lbl_intro, 30, 0);
+    lv_obj_set_style_pad_hor(s_lbl_intro, 26, 0);
+    lv_obj_set_style_pad_ver(s_lbl_intro, 12, 0);
+    lv_obj_set_width(s_lbl_intro, LV_SIZE_CONTENT);
+    lv_obj_set_style_max_width(s_lbl_intro, 560, 0);
     lv_label_set_long_mode(s_lbl_intro, LV_LABEL_LONG_WRAP);
     lv_label_set_text(s_lbl_intro, "");
-    lv_obj_align(s_lbl_intro, LV_ALIGN_CENTER, 0, 140);
+    lv_obj_align(s_lbl_intro, LV_ALIGN_CENTER, 0, 170);
     lv_obj_add_flag(s_lbl_intro, LV_OBJ_FLAG_HIDDEN);
 
     s_btn_hint = lv_button_create(scr);

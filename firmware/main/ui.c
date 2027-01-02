@@ -38,7 +38,7 @@
 #define COL_FAIL    lv_color_hex(0xE0533D)
 #define COL_WAIT    lv_color_hex(0x9C9184)
 
-static lv_obj_t *scr_compass, *scr_test;
+static lv_obj_t *scr_compass, *scr_test, *scr_boot;
 
 
 /* self-test rows */
@@ -175,6 +175,13 @@ void ui_show_update(void)
     bsp_display_unlock();
 }
 void ui_show_compass(void) { go_compass_cb(NULL); }
+void ui_show_compass_plain(void) { lv_screen_load(scr_compass); }
+void ui_boot_done(void)
+{
+    bsp_display_lock(-1);
+    if (lv_screen_active() == scr_boot && !intro_running()) lv_screen_load(scr_compass);
+    bsp_display_unlock();
+}
 bool ui_compass_is_active(void) { return scr_compass && lv_screen_active() == scr_compass; }
 static void beep_cb(lv_event_t *e)       { audio_test_beep(); }
 
@@ -509,7 +516,14 @@ void ui_start(void)
     ui_cal_build();
     ui_intro_build();
     freeze_watch_start();
-    lv_screen_load(scr_compass);
+    /* Black while the hardware starts, so the compass doesn't show before the intro.
+     * Hold 3 s still opens the self-test, in case something hangs at start. */
+    scr_boot = lv_obj_create(NULL);
+    lv_obj_set_style_bg_color(scr_boot, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(scr_boot, LV_OPA_COVER, 0);
+    lv_obj_remove_flag(scr_boot, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(scr_boot, long_press_cb, LV_EVENT_LONG_PRESSED, NULL);
+    lv_screen_load(scr_boot);
     lv_timer_create(refresh_cb, 200, NULL);
     lv_timer_create(compass_timer_cb, 33, NULL);
     bsp_display_unlock();

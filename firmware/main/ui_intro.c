@@ -58,6 +58,7 @@ static int  s_jump;               /* a tap asks to move to the next milestone */
 /* per-part working values */
 static bool  s_clip_started, s_compass_released, s_turned, s_prompting;
 static float s_h0;
+static lv_obj_t *s_bgimg;          /* the dial's background, faded up at the start */
 static int   s_page;              /* which half of 1 Nephi 16:10 is up */
 static int   s_turn_at, s_prompt_at, s_pulse_at;
 static uint32_t s_tap_seq;
@@ -203,6 +204,7 @@ static void part_wake(void)
 {
     const int t = s_t;
     if (t == 0) leds_set_mode(2);
+    if (s_bgimg && t <= 1040) lv_obj_set_style_image_opa(s_bgimg, (lv_opa_t)(255 * ease(ramp(t, 0, 1000))), 0);
     if (t >= 800 && t - 33 < 800) { leds_set_mode(5); audio_intro_sound(0); }
 
     /* the spark: grows, glows, then settles to a small light */
@@ -268,7 +270,7 @@ static void part_compass(void)
         s_turned = false;
         s_turn_at = 0;
         ui_compass_intro(true);
-        ui_show_compass();
+        ui_show_compass_plain();                 /* the dial draws itself in; no full-screen fade */
         audio_intro_sound(1);
         leds_set_mode(3);
     }
@@ -277,6 +279,7 @@ static void part_compass(void)
         s_jump = 0;
         if (t < 5000) s_t = 5000;
         else if (t < 9000) s_t = 9000;
+        else if (t < 12500 && !s_turned) s_t = 12500;
         else if (!s_turned) { s_turned = true; s_turn_at = t; }
         else s_t = s_turn_at + 4000;
     }
@@ -286,17 +289,22 @@ static void part_compass(void)
         cap = "The other points the way";
         if (!s_compass_released) { s_compass_released = true; s_h0 = ui_compass_heading(); }
     }
+    /* Say exactly what to do: hold it flat and turn around, and watch the gold spindle
+     * stay pointing the same way while everything else swings. */
     if (s_t >= 9000 && !s_turned) {
-        cap = "Turn the Liahona";
+        cap = s_t < 12500 ? "Hold it flat and turn around" : "Watch the gold spindle";
         if (s_turn_at == 0) { s_turn_at = -1; s_h0 = ui_compass_heading(); }
         float d = fabsf(fmodf(ui_compass_heading() - s_h0 + 540.0f, 360.0f) - 180.0f);
-        if (d > 50 || s_t > 9000 + 15000) { s_turned = true; s_turn_at = s_t; }
+        if (d > 60 || s_t > 9000 + 12000) { s_turned = true; s_turn_at = s_t; }
     }
     if (s_turned) cap = "It always knows the way";
+    /* at the end the dial and caption fade away together before the verse */
+    const int end = s_turned ? s_turn_at + 4500 : 1 << 30;
+    ui_compass_intro_fade(1 - ease(ramp(s_t, end, 900)));
     ui_compass_intro_set(ease(ramp(s_t, 0, 1500)), s_compass_released, s_h0 + 135.0f, cap);
-    if (s_turned && s_t >= s_turn_at + 4000) {
+    if (s_turned && s_t >= end + 900) {
+        lv_screen_load(scr);                     /* same background, dial faded away: a plain switch */
         ui_compass_intro(false);
-        lv_screen_load_anim(scr, LV_SCR_LOAD_ANIM_FADE_IN, 400, 0, false);
         go(S_FAITH);
     }
 }
@@ -469,6 +477,13 @@ void ui_intro_build(void)
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+    /* the compass's background, so moving between the intro and the dial is seamless */
+    if (ui_compass_bg()) {
+        s_bgimg = lv_image_create(scr);
+        lv_image_set_src(s_bgimg, ui_compass_bg());
+        lv_obj_set_pos(s_bgimg, UI_OFS, UI_OFS);
+        lv_obj_remove_flag(s_bgimg, LV_OBJ_FLAG_CLICKABLE);
+    }
     lv_obj_add_event_cb(scr, screen_tap_cb, LV_EVENT_SHORT_CLICKED, NULL);
     lv_obj_add_event_cb(scr, screen_hold_cb, LV_EVENT_LONG_PRESSED, NULL);
 
