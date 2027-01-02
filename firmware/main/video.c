@@ -50,7 +50,6 @@ static void play_one(void);
 
 static void intro_skip_cb(lv_event_t *e) { if (g_state.intro_active) video_stop(); }
 /* Holding the screen (3 s, as everywhere else) stops the clip and opens the self-test. */
-static void hold_cb(lv_event_t *e) { video_stop(); ui_show_test(); }
 
 static void video_task(void *arg)
 {
@@ -107,7 +106,6 @@ static void play_one(void)
     lv_obj_set_style_bg_opa(ov, LV_OPA_COVER, 0);
     lv_obj_add_flag(ov, LV_OBJ_FLAG_CLICKABLE);          /* taps don't reach the screen underneath */
     lv_obj_add_event_cb(ov, intro_skip_cb, LV_EVENT_SHORT_CLICKED, NULL);   /* in the intro a tap skips the clip */
-    lv_obj_add_event_cb(ov, hold_cb, LV_EVENT_LONG_PRESSED, NULL);         /* hold: stop it, open the self-test */
     img = lv_image_create(ov);
     lv_obj_center(img);
     bsp_display_unlock();

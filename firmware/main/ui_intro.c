@@ -12,9 +12,12 @@
  *
  * A tap on the screen moves on to the next part. Holding for the self-test stops it.
  *
- * When it plays is set by liahona/intro.txt on the SD card (no file = "boot"):
- *     when=boot        play every time the ball starts (demos)
- *     when=lid         play the first time the lid is opened after it starts (the camp morning)
+ * It only ever plays ahead of step 1: at the start of the journey (or with no journey
+ * loaded), never when the ball restarts part-way through. When is set by liahona/intro.txt
+ * on the SD card (no file = "start"):
+ *     when=start       play when the ball starts (or the journey is restarted) at step 1
+ *                      ("boot" means the same)
+ *     when=lid         play the first time the lid is opened, at step 1 (the camp morning)
  *     when=off         never (the Intro button on the self-test page still plays it)
  *     clip=intro.mp4   the clip to show (from the journey's media)
  *
@@ -291,6 +294,11 @@ static void part_compass(void)
     }
     /* Say exactly what to do: hold it flat and turn around, and watch the gold spindle
      * stay pointing the same way while everything else swings. */
+    /* no compass chip answering (check the self-test's Compass line): nothing would move,
+     * so don't ask anyone to turn around */
+    bool mag_ok;
+    STATE_LOCK(); mag_ok = g_state.mag == TEST_PASS; STATE_UNLOCK();
+    if (s_t >= 9000 && !s_turned && !mag_ok) { s_turned = true; s_turn_at = s_t; ESP_LOGW(TAG, "no compass: skipping the turn"); }
     if (s_t >= 9000 && !s_turned) {
         cap = s_t < 12500 ? "Hold the Liahona flat and turn around" : "Watch the gold spindle";
         if (s_turn_at == 0) { s_turn_at = -1; s_h0 = ui_compass_heading(); }
@@ -402,7 +410,6 @@ void intro_tap(void) { if (s_state != S_IDLE) s_jump = 1; }
 bool intro_running(void) { return s_state != S_IDLE; }
 
 static void screen_tap_cb(lv_event_t *e) { intro_tap(); }
-static void screen_hold_cb(lv_event_t *e) { ui_show_test(); }   /* the self-test stops the intro */
 
 void intro_abort(void)
 {
@@ -441,17 +448,22 @@ static void read_config(void)
         v[strcspn(v, "\r\n \t")] = 0;
         char *k = line + strspn(line, " \t");
         k[strcspn(k, " \t")] = 0;
-        if (!strcmp(k, "when")) s_mode = !strcmp(v, "lid") ? MODE_LID : !strcmp(v, "off") ? MODE_OFF : MODE_BOOT;
+        if (!strcmp(k, "when")) s_mode = !strcmp(v, "lid") ? MODE_LID : !strcmp(v, "off") ? MODE_OFF : MODE_BOOT;   /* start/boot */
         else if (!strcmp(k, "clip") && v[0]) strlcpy(s_clip, v, sizeof s_clip);
     }
     fclose(f);
 }
 
+/* At start-up: read the settings. The journey task plays it (intro_at_start) once it
+ * knows the ball is at step 1. */
 void intro_boot(void)
 {
     if (g_state.sd == TEST_PASS) read_config();
-    ESP_LOGI(TAG, "when=%s clip=%s", s_mode == MODE_LID ? "lid" : s_mode == MODE_OFF ? "off" : "boot", s_clip);
-    if (s_mode != MODE_BOOT) return;
+    ESP_LOGI(TAG, "when=%s clip=%s", s_mode == MODE_LID ? "lid" : s_mode == MODE_OFF ? "off" : "start", s_clip);
+}
+bool intro_at_start(void) { return s_mode == MODE_BOOT; }
+void intro_play_locked(void)
+{
     bsp_display_lock(-1);
     intro_play();
     bsp_display_unlock();
@@ -467,7 +479,7 @@ void intro_lid_check(void)
     if (s_lid_seen < 0) { s_lid_seen = changes; return; }
     if (changes != s_lid_seen) {
         s_lid_seen = changes;
-        if (!closed && s_lid_was_closed) { ESP_LOGI(TAG, "lid opened"); intro_play(); }
+        if (!closed && s_lid_was_closed && journey_at_step1_start()) { ESP_LOGI(TAG, "lid opened"); intro_play(); }
     }
 }
 
@@ -485,7 +497,6 @@ void ui_intro_build(void)
         lv_obj_remove_flag(s_bgimg, LV_OBJ_FLAG_CLICKABLE);
     }
     lv_obj_add_event_cb(scr, screen_tap_cb, LV_EVENT_SHORT_CLICKED, NULL);
-    lv_obj_add_event_cb(scr, screen_hold_cb, LV_EVENT_LONG_PRESSED, NULL);
 
     for (int i = 0; i < 3; i++) {
         s_ring[i] = lv_obj_create(scr);

@@ -144,7 +144,9 @@ static void nfc_task(void *arg)
             }
             if (!g_state.nfc_tag_present || strcmp(hex, g_state.nfc_tap_uid) != 0) {
                 strlcpy(g_state.nfc_tap_uid, hex, sizeof(g_state.nfc_tap_uid));
-                g_state.nfc_tap_seq++;
+                /* a settings medallion opens settings and is nobody's tap in the journey */
+                if (access_is_settings_card(hex)) g_state.settings_tap_seq++;
+                else g_state.nfc_tap_seq++;
             }
             g_state.nfc_tag_present = true;
         } else {

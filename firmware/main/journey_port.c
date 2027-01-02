@@ -75,15 +75,27 @@ static void stop_media(void) { audio_stop(); video_stop(); }
 
 /* While the intro runs (e.g. a journey resumed at power-on on a clip task), the journey's
  * own clip waits and plays once the intro is done; its audio cues are dropped. */
+/* The intro plays ahead of step 1 only (intro.txt when=start): when the journey loads at
+ * step 1's first task, or comes back to it (a restart). Step 1's own clip waits for it. */
+static bool s_intro_want, s_intro_done;
+static bool at_step1(void) { return journey_loaded() && journey_stage_no() == 1 && journey_task_no() == 0; }
+static bool intro_pending(void) { return s_intro_want && !s_intro_done && at_step1(); }
+bool journey_at_step1_start(void)
+{
+    if (!s_lock) return true;
+    LOCK(); bool r = !journey_loaded() || at_step1(); UNLOCK();
+    return r;
+}
+
 static char s_held_clip[64];
 static void j_video(const char *clip)
 {
-    if (g_state.intro_active) { strlcpy(s_held_clip, clip ? clip : "", sizeof s_held_clip); return; }
+    if (g_state.intro_active || intro_pending()) { strlcpy(s_held_clip, clip ? clip : "", sizeof s_held_clip); return; }
     video_play(clip);
 }
 static void j_audio(const char *file, int start_ms, int dur_ms)
 {
-    if (g_state.intro_active) return;
+    if (g_state.intro_active || intro_pending()) return;
     audio_play(file, start_ms, dur_ms);
 }
 
@@ -158,8 +170,21 @@ static void load_from_sd(void)
 
 static void journey_task(void *arg)
 {
-    /* The SD card is mounted before this task starts. */
+    /* The SD card is mounted before this task starts. If the intro may play, hold the
+     * journey's screen and sound while it loads, then decide. */
+    s_intro_want = intro_at_start();
+    if (s_intro_want) { STATE_LOCK(); g_state.intro_active = true; STATE_UNLOCK(); }
     load_from_sd();
+    LOCK(); bool start = !journey_loaded() || at_step1(); UNLOCK();
+    if (s_intro_want && start) {
+        s_intro_done = true;
+        ESP_LOGI(TAG, "at step 1: the intro first");
+        intro_play_locked();
+    } else {
+        if (s_intro_want) { STATE_LOCK(); g_state.intro_active = false; STATE_UNLOCK(); }
+        if (s_intro_want) ESP_LOGI(TAG, "resuming at step %d: no intro", journey_stage_no());
+        ui_boot_done();
+    }
 
     uint32_t tap_seen, cmd_seen;
     STATE_LOCK(); tap_seen = g_state.nfc_tap_seq; cmd_seen = g_state.leader_cmd_count; STATE_UNLOCK();
@@ -194,7 +219,11 @@ static void journey_task(void *arg)
         jv_view_t v;
         journey_view(&v);
         int stage = journey_stage_no();
+        bool step1 = at_step1();
         UNLOCK();
+        /* back at the start of step 1 (restarted): the intro again */
+        if (!step1) s_intro_done = false;
+        else if (s_intro_want && !s_intro_done && !g_state.intro_active) { s_intro_done = true; intro_play_locked(); }
 
         STATE_LOCK();
         g_state.stage = (uint8_t)stage;

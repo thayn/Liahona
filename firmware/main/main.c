@@ -136,6 +136,7 @@ void app_main(void)
      * so one missing part never stops the others. */
     storage_start();
     if (g_state.sd == TEST_PASS) logbuf_save_crash();
+    if (g_state.sd == TEST_PASS) access_load();   /* hold and/or settings medallions (roster.json) */
     sensors_start(bus);
     gps_start(bus);
     nfc_start(bus);
@@ -143,9 +144,9 @@ void app_main(void)
     leds_start();
     lora_start();
     audio_test_init();
-    intro_boot();            /* the awakening intro, if liahona/intro.txt says so (default: at boot) */
-    ui_boot_done();          /* no intro: off the black boot screen to the compass */
-    journey_start();         /* reads liahona/journey.json + roster.json from the SD card */
+    intro_boot();            /* reads liahona/intro.txt; the journey plays the intro ahead of step 1 */
+    journey_start();         /* reads liahona/journey.json + roster.json; then the intro, or off the
+                              * black boot screen to the journey/compass (ui_boot_done) */
 
     c6_update_start();       /* updates the Wi-Fi chip if liahona/c6_wifi.bin is on the SD card */
 

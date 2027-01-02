@@ -43,7 +43,8 @@ typedef struct {
     uint32_t nfc_fw;                   /* IC/ver/rev */
     char     nfc_uid[24];              /* last tag UID as hex, "" if none */
     bool     nfc_tag_present;
-    uint32_t nfc_tap_seq;              /* bumps each time a tag arrives */
+    uint32_t nfc_tap_seq;              /* bumps each time a tag arrives (not settings medallions) */
+    uint32_t settings_tap_seq;         /* bumps when a settings medallion is tapped */
     char     nfc_tap_uid[24];          /* that tag, uppercase hex, no separators */
 
     /* LoRa (SX1262) */
@@ -168,6 +169,14 @@ void ui_show_update(void);                        /* ui.c: update-only start's p
 /* Intro ("awakening") sequence, ui_intro.c. Settings in liahona/intro.txt on the SD card. */
 void ui_intro_build(void);
 void intro_boot(void);                            /* after the SD card is up: play now if intro.txt says "boot" */
+/* access.c: how the settings (self-test) screen opens (from roster.json "access") */
+void access_load(void);
+bool access_hold_ok(void);                       /* holding the screen 3 s opens it */
+bool access_is_settings_card(const char *uid);   /* a settings medallion */
+
+bool intro_at_start(void);                       /* intro.txt says play it at the start (step 1) */
+void intro_play_locked(void);                    /* intro_play from another task (takes the display lock) */
+bool journey_at_step1_start(void);               /* journey_port.c: at step 1, nothing done yet (or no journey) */
 void intro_play(void);                            /* play it now (self-test button); LVGL task */
 void intro_tap(void);                             /* screen tapped during the intro: next scene */
 void intro_abort(void);                           /* stop it (e.g. the self-test was opened) */

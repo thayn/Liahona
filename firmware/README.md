@@ -174,12 +174,12 @@ The first thing the ball does: a gold spark and ripples, the LED band lighting a
 - A tap on the screen moves to the next part. Holding for the self-test stops it. The self-test page has an **Intro** button to play it again.
 - The clip is `media/intro.lmv`: upload `intro.mp4` to the journey's media in the Manager. Without it that part is skipped.
 - While the intro runs, the journey ignores taps (the token tap is the intro's) and doesn't take over the screen.
+- It only plays ahead of step 1: when the ball starts at step 1 (nothing done yet), when there's no journey, or when a leader restarts the journey. A ball that restarts part-way through goes straight back to its step.
 - When it plays is set by `liahona/intro.txt` on the SD card:
   ```
-  when=boot        every start (the default when there's no file; for demos)
-  when=lid         the first time the lid opens after the ball starts (the camp morning)
+  when=start       when the ball starts at step 1 (the default when there's no file; "boot" works too)
+  when=lid         the first time the lid opens, at step 1 (the camp morning)
   when=off         never (the Intro button still works)
-  clip=intro.mp4   which clip to show
   ```
   `lid` mode needs a working lid switch: it waits until it has seen the lid closed, then plays on the next opening, once per start. Wi-Fi updates don't send `intro.txt` yet, so it goes on the card by hand for now.
 - The sounds are synthesised bells (no files needed).
@@ -188,3 +188,8 @@ The first thing the ball does: a gold spark and ripples, the LED band lighting a
 - **Compass:** not tilt-compensated, so it reads best with the ball roughly level. Set `MAG_DECLINATION_DEG` in `board_pins.h` for your camp, so GPS bearings and the compass agree.
 - **LoRa:** tested both ways to about 300 m with the stock antennas. Leader text messages are stored but not shown on the journey screen yet.
 - **Not in this version yet:** video playback and the remaining task types.
+
+## Opening settings (the self-test screen)
+- **Hold** the screen still for 3 seconds, anywhere, on any screen, even during a video or the intro.
+- **Or tap a settings medallion.** List them in the Manager (Settings > Balls > Settings screen on the ball). To find a medallion's number, tap it while the self-test is open: the NFC line shows it.
+- For camp, add a medallion there and untick the hold, so only leaders get in. The balls pick it up with their next update (it travels in `roster.json`). The hold can't be turned off with no medallion listed.

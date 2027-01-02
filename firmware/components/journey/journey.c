@@ -754,6 +754,8 @@ void journey_leader(int cmd, int arg)
     }
 }
 
+int journey_task_no(void) { return journey_loaded() ? E.task : 0; }
+
 int journey_stage_no(void)
 {
     if (!journey_loaded()) return 0;

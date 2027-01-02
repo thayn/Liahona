@@ -124,7 +124,6 @@ static void cont_cb(lv_event_t *e)   { journey_ui_continue(); }
 static void hint_cb(lv_event_t *e)   { journey_ui_hint(); }
 static void replay_cb(lv_event_t *e) { journey_ui_replay(); }
 static void compass_cb(lv_event_t *e){ ui_show_compass(); }
-static void long_cb(lv_event_t *e)   { ui_show_test(); }
 
 static bool s_was_travel;
 static void tick_cb(lv_timer_t *t) { ui_journey_tick(); }
@@ -136,7 +135,6 @@ void ui_journey_build(void)
     lv_obj_set_style_bg_color(scr, lv_color_hex(C_BG), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_event_cb(scr, long_cb, LV_EVENT_LONG_PRESSED, NULL);
 
     /* thin gold ring, like the compass rim */
     lv_obj_t *ring = lv_obj_create(scr);
@@ -159,7 +157,6 @@ void ui_journey_build(void)
     lv_obj_set_style_pad_bottom(col, 60, 0);
     lv_obj_set_scroll_dir(col, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(col, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_add_event_cb(col, long_cb, LV_EVENT_LONG_PRESSED, NULL);
 
     lbl_step  = label(col, &font_inter_22, C_MUTED, 420);
     lv_obj_set_style_text_letter_space(lbl_step, 4, 0);

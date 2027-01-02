@@ -91,6 +91,7 @@ bool journey_name_for_tag(const char *uid_hex, char *out, size_t cap);
 /* Snapshot of what to show. */
 void journey_view(jv_view_t *out);
 int  journey_stage_no(void);                   /* 0 = not started / none */
+int  journey_task_no(void);                    /* 0-based task within the stage */
 
 #ifdef __cplusplus
 }

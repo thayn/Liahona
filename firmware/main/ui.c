@@ -10,6 +10,7 @@
 #include <math.h>
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include "esp_log.h"
 #include "bsp/esp-bsp.h"
 #include "liahona.h"
@@ -17,6 +18,7 @@
 #include "journey_port.h"
 #include "logbuf.h"
 #include "freeze_watch.h"
+#include "video.h"
 #include "liahona_proto.h"
 #include "esp_timer.h"
 #include "liahona_proto.h"
@@ -102,6 +104,55 @@ static void back_cb(lv_event_t *e)
     if (j) ui_journey_show(); else go_compass_cb(e);
 }
 void ui_show_test(void)    { go_test_cb(NULL); }
+
+/* The way into settings, from anywhere: one watcher on the touch screen and the NFC
+ * reader instead of a long-press handler on each screen (those missed presses that
+ * landed on a button, a label, a scrolling list or the video).
+ *   - hold: a finger down and (nearly) still for 3 s, if access allows it
+ *   - a settings medallion tapped on the reader
+ * Whatever is playing stops. */
+#define HOLD_MS    3000
+#define HOLD_SLOP  50                    /* px the finger may wander */
+static void open_settings(void)
+{
+    if (lv_screen_active() == scr_test) return;
+    if (video_busy()) video_stop();
+    ui_show_test();
+}
+static void settings_watch_cb(lv_timer_t *t)
+{
+    static lv_indev_t *touch;
+    static int64_t down_at;
+    static lv_point_t p0;
+    static bool fired;
+    static uint32_t tap_seen;
+    static bool tap_init;
+
+    uint32_t seq;
+    STATE_LOCK(); seq = g_state.settings_tap_seq; STATE_UNLOCK();
+    if (!tap_init) { tap_seen = seq; tap_init = true; }
+    if (seq != tap_seen) { tap_seen = seq; ESP_LOGI("ui", "settings medallion"); open_settings(); return; }
+
+    if (!touch) {
+        for (lv_indev_t *i = lv_indev_get_next(NULL); i; i = lv_indev_get_next(i))
+            if (lv_indev_get_type(i) == LV_INDEV_TYPE_POINTER) { touch = i; break; }
+        if (!touch) return;
+    }
+    if (lv_indev_get_state(touch) != LV_INDEV_STATE_PRESSED) { down_at = 0; return; }
+    lv_point_t p;
+    lv_indev_get_point(touch, &p);
+    int64_t now = esp_timer_get_time() / 1000;
+    if (!down_at || abs(p.x - p0.x) > HOLD_SLOP || abs(p.y - p0.y) > HOLD_SLOP) {
+        down_at = now; p0 = p; fired = false;     /* a new press, or it moved: start again */
+        return;
+    }
+    if (!fired && now - down_at >= HOLD_MS && access_hold_ok() && lv_screen_active() != scr_test) {
+        fired = true;
+        lv_indev_reset(touch, NULL);              /* this press won't also click what's under it */
+        ESP_LOGI("ui", "held %d ms: settings", HOLD_MS);
+        open_settings();
+    }
+}
 
 /* Update-only start: a ring round the edge that fills as the update goes, the percentage
  * in the middle and what it's doing now. While there's no amount to show (joining Wi-Fi,
@@ -486,7 +537,6 @@ static void compass_timer_cb(lv_timer_t *t)
     ui_compass_tick(&s);
 }
 
-static void long_press_cb(lv_event_t *e) { go_test_cb(e); }
 /* a short tap on the compass goes back to the journey, if one is running,
  * except during a travel task, which stays on the compass until it's done */
 static void compass_click_cb(lv_event_t *e)
@@ -509,7 +559,6 @@ void ui_start(void)
     scr_compass = make_screen();
     ui_compass_build(scr_compass);
     lv_obj_add_event_cb(scr_compass, any_touch_cb, LV_EVENT_PRESSED, NULL);
-    lv_obj_add_event_cb(scr_compass, long_press_cb, LV_EVENT_LONG_PRESSED, NULL);
     lv_obj_add_event_cb(scr_compass, compass_click_cb, LV_EVENT_SHORT_CLICKED, NULL);
     build_test();
     ui_journey_build();
@@ -522,9 +571,9 @@ void ui_start(void)
     lv_obj_set_style_bg_color(scr_boot, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(scr_boot, LV_OPA_COVER, 0);
     lv_obj_remove_flag(scr_boot, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_event_cb(scr_boot, long_press_cb, LV_EVENT_LONG_PRESSED, NULL);
     lv_screen_load(scr_boot);
     lv_timer_create(refresh_cb, 200, NULL);
+    lv_timer_create(settings_watch_cb, 50, NULL);
     lv_timer_create(compass_timer_cb, 33, NULL);
     bsp_display_unlock();
 }
