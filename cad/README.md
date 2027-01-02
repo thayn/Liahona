@@ -2,6 +2,20 @@
 
 `python3 liahona.py` rebuilds every part into `out/`. `python3 check.py` re-runs the checks. All dimensions are in the `S = dict(...)` settings block in `liahona.py`. Coordinates: ball centre at the origin, +Z up (display faces up), hinge at −Y (back).
 
+## v5 (160 mm): team tile and NFC reader on the side
+Reprint **`out/upper_shell.3mf`** and print the **tiles** in `out/tiles/` (`tile_01` … `tile_12`, plus `tile_13` as a spare). Nothing else changes.
+
+![tile](out/v5_tile_outside.png)
+
+- **The tile:** a round 24 mm tile sits exactly on the side (−X, the side away from the GPS), on the band, in a raised ring. It shows a Hebrew numeral (א … יב, יג for the spare) with a small Roman numeral under it (I … XIII), gold on tan. Campers hold their medallion on the tile.
+- **Swappable press fit:** four small crush ribs in the pocket hold it. A key at the bottom only lets it go in upright. To swap it, lever it out with a small flat screwdriver in the notch at the top of the ring. If it's loose, reprint with `TILE_RIB` 0.3; if it's too tight, 0.2.
+- **Text turned 30°:** the three repeats of the band text now sit at 120°, 240° and 0°, so the gap between two of them (where a lit diamond was) holds the tile. The other two diamonds stay.
+- **The reader moved up from the base cap** to stand behind the tile, antenna side out. Its antenna face is 68.25 mm from the ball centre, and the board is raised 4.7 mm to clear the seam collar.
+  - To fit the 40 × 43 mm board, there are windows through the LED web and the shoulder web behind the tile. It goes in from below through the seam opening: slide it up the window, then press it onto the flat boss behind the tile, between the eight corner guides. Hold it with 0.8 mm foam tape or dots of hot glue, and route its cable up through the shoulder-web window.
+  - **Distance:** the medallion sits about 11 mm from the antenna, through the tile (8.75 mm) and the 1.2 mm pocket floor. **Before printing all 13, check the reads:** hold a medallion 11–12 mm from a bare PN532 (a stack of card or a printed spacer) and make sure it reads every time. If it doesn't, the fallback is the Elechouse PN5321 MINI, whose small antenna can sit right under the tile.
+- **LED strip:** it no longer runs all the way round. It stops either side of the reader (about 35° of gap), so it's about 61 LEDs at 160/m instead of a full ring. Set `LED_COUNT` in the firmware to the count you fit.
+- **Checked:** the reader board clears the shell (no overlap), and all parts are valid solids. Section: `out/v5_tile_section.png`; from inside: `out/v5_tile_inside.png`; all tiles: `out/v5_tiles.png`.
+
 ## v4 (175 mm): lid catch, medallion seal, engraved option
 Reprint these three for the 175 mm ball:
 | Part | What's new |

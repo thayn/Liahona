@@ -24,7 +24,9 @@ import hebrew
 # Bought parts (switches, battery, boards, rod) keep their real sizes.
 SIZES = {
     "160": dict(BALL_D=160.0, DISP_D=115.0,    # ESP32-P4-WIFI6-Touch-LCD-3.4C (default)
-                NFC_SEAT=False,                # no room for the reader at the front: it stays on the base cap
+                NFC_SEAT=False,                # no room for the reader at the front...
+                TILE=True,                     # ...so it goes behind a team tile on the side, on the band
+                TEXT_REPEATS=(120.0, 240.0, 360.0),   # text turned 30 deg: the gap at 180 holds the tile
                 AFTER=dict(GPS_RC=63.0, GPS_ZC=26.0, GPS_TILT=65.0)),   # GPS fits the smaller shoulder
     "175": dict(BALL_D=175.0, DISP_D=126.0),   # ESP32-P4-WIFI6-Touch-LCD-4C
 }
@@ -129,6 +131,25 @@ S = dict(
     NFC_WALL_DEG=60.0,       # well wall angle to the floor
     NFC_TAPE=0.8,            # foam tape (or hot glue) between the reader and the floor
     NFC_GUIDE_CLR=0.3,
+    # team tile (160 mm ball): a round, swappable label on the band at the side, with the
+    # NFC reader right behind it. Campers hold their medallion on the tile.
+    TILE=False,
+    TILE_THETA=180.0,        # -X side: the GPS bracket (at 20 deg) fills the other side
+    TILE_D=24.0,             # tile diameter
+    TILE_CLR=0.1,            # pocket radius over the tile's ...
+    TILE_RIB=0.25,           # ... and four crush ribs reaching this far in: a snug press fit
+    TILE_RIM_W=2.4,          # raised ring round the pocket
+    TILE_FLOOR_T=1.2,        # pocket floor between the tile and the reader's tape
+    TILE_PROUD=0.4,          # tile face above the base surface (letters on it reach ~R)
+    TILE_GAP=0.2,            # under the tile, so it seats on its rim face, not the floor
+    TILE_KEY=(3.0, 1.4),     # slot at the bottom of the pocket: the tile only goes in upright
+    TILE_PRY=(5.0, 3.0),     # notch at the top: width, depth below the tile face (to lever it out)
+    TILE_LABEL_H=10.5,       # Hebrew numeral height
+    TILE_ROMAN_H=3.6,        # Roman numeral height
+    TILE_FONT="/usr/share/fonts/truetype/freefont/FreeSerifBold.ttf",
+    TILE_LABELS=[("א", "I"), ("ב", "II"), ("ג", "III"), ("ד", "IV"), ("ה", "V"),
+                 ("ו", "VI"), ("ז", "VII"), ("ח", "VIII"), ("ט", "IX"), ("י", "X"),
+                 ("יא", "XI"), ("יב", "XII"), ("יג", "XIII")],
     LID_SW=(12.8, 5.8, 6.5), LID_SW_ANGLE=292.0,     # measured micro switch (L, W, body H)
     LID_SW_CLR=0.25,         # clearance each side: the switch drops in from the top
     LID_SW_LEVER_OVER=1.0,   # the lever runs about 1 mm past the body lengthwise (measured)
@@ -567,6 +588,8 @@ def band_layout():
         dw, dh = S["DIAMOND"]
         dia = SPoly([(0, -dh / 2), (dw / 2, 0), (0, dh / 2), (-dw / 2, 0)])
         th_d = a0 - S["TEXT_ARC_DEG"] / 2 - (360 / len(S["TEXT_REPEATS"]) - S["TEXT_ARC_DEG"]) / 2
+        if S["TILE"] and abs((th_d - S["TILE_THETA"] + 180) % 360 - 180) < 5:
+            continue                                  # the team tile sits here instead
         out.append((affinity.translate(dia, 0, (z0 + z1) / 2 - z_base), th_d, z_base))
     return out, z_base
 
@@ -784,7 +807,23 @@ def upper_shell():
     # wire gap in the spigot top for the switch leads (display rests elsewhere)
     interior = interior - rev([(ri_s - 1, Z_PLATE - 3.0), (ro_s + 2, Z_PLATE - 3.0), (ro_s + 2, Z_PLATE + 1),
                                (ri_s - 1, Z_PLATE + 1)], 10.0, S["LID_SW_ANGLE"] - 5.0)
+    if S["TILE"]:
+        # room for the reader, then its boss and guides (clear of the bayonet slots)
+        interior = interior - tile_window()
+        mount = tile_mount() - bayonet_slots(S["SEAM_COLLAR_R_IN"] - S["SLIDE"], zs + 2.0, zs)
+        interior = interior + mount
     gold = gold + interior
+    if S["TILE"]:
+        zone = tile_zone()
+        gold = gold - zone
+        rim = tile_rim()
+        tan = tan - rim
+        gold = gold + rim
+        pocket = tile_pocket()
+        gold = gold - pocket
+        tan = tan - pocket
+        clear = clear - pocket
+        gold = gold + tile_ribs()
     return {"gold": gold, "tan": tan, "clear": clear}
 
 
@@ -1046,6 +1085,118 @@ def spindle_rod():
 
 
 
+# ---- team tile + NFC reader on the side, on the band (160 mm ball) -------------------------
+# Local frame: z out through the tile centre (ball centre at the origin), x along the band,
+# y up. The reader stands flat behind the tile: as far out as its corners allow, raised to
+# clear the seam collar. Windows through the LED web and the shoulder web make room for it
+# (the LED strip stops either side of it); a boss behind the tile gives it a flat face.
+def tile_plane():
+    n, e, _ = frame(S["TILE_THETA"], 0.0)
+    return Plane(origin=(0, 0, 0), x_dir=e, z_dir=n)
+
+
+def tile_geo():
+    nl, nw, nh = S["NFC"]
+    zc1 = S["Z_SEAM"] + S["SEAM_COLLAR_H"]
+    yc = zc1 + 0.4 + nw / 2                                  # board centre height: clears the collar
+    df = math.floor(math.sqrt((RI - 0.5) ** 2 - (nl / 2) ** 2 - (abs(yc) + nw / 2) ** 2) * 4) / 4
+    z_in = df + S["NFC_TAPE"]                                # pocket floor, inner face
+    z_out = z_in + S["TILE_FLOOR_T"]                         # pocket floor, outer face
+    rp = S["TILE_D"] / 2 + S["TILE_CLR"]                     # pocket radius
+    return dict(yc=yc, df=df, z_in=z_in, z_out=z_out, rp=rp, face=R0 + S["TILE_PROUD"])
+
+
+def tile_window():
+    """Room for the reader: cut from the shell's inside structure (webs, LED ring, collar top)."""
+    g = tile_geo()
+    nl, nw, nh = S["NFC"]
+    y0, y1 = g["yc"] - nw / 2 - 0.4, g["yc"] + nw / 2 + 1.0
+    z0 = g["df"] - nh - 4.5                                  # parts + header + a hand to slide it in
+    return tile_plane() * Pos(0, (y0 + y1) / 2, (z0 + g["df"] + 0.01) / 2) * Box(nl + 2.0, y1 - y0, g["df"] + 0.01 - z0)
+
+
+def tile_mount():
+    """Boss behind the tile (flat face for the reader) and eight corner guides."""
+    g = tile_geo()
+    nl, nw, nh = S["NFC"]
+    c = S["NFC_GUIDE_CLR"]
+    rb = g["rp"] + S["TILE_RIM_W"]
+    boss = Pos(0, 0, (g["z_in"] + RI + 1) / 2) * Cylinder(rb, RI + 1 - g["z_in"])
+    guides = []
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            x0, y0 = sx * (nl / 2 + c + 0.8), g["yc"] + sy * (nw / 2 + c + 0.8)
+            zl = g["z_in"] - 2.5
+            h = RI + 1 - zl
+            guides.append(Pos(x0, y0 - sy * 3.0, zl + h / 2) * Box(1.6, 7.6, h))
+            guides.append(Pos(x0 - sx * 3.0, y0, zl + h / 2) * Box(7.6, 1.6, h))
+    return (tile_plane() * (boss + union(guides))) & Sphere(RI)
+
+
+def tile_pocket():
+    """The pocket, the key slot at the bottom and the pry notch at the top."""
+    g = tile_geo()
+    rp, zo, face = g["rp"], g["z_out"], g["face"]
+    top = R + 3
+    cut = Pos(0, 0, (zo + top) / 2) * Cylinder(rp, top - zo)
+    kw, kd = S["TILE_KEY"]
+    cut = cut + Pos(0, -(rp + kd / 2 - 0.3), (zo + top) / 2) * Box(kw, kd + 0.6, top - zo)
+    pw, pd = S["TILE_PRY"]
+    cut = cut + Pos(0, rp + 0.75 - 0.3, (face - pd + top) / 2) * Box(pw, 2.1, top - (face - pd))
+    return tile_plane() * cut
+
+
+def tile_ribs():
+    g = tile_geo()
+    rr = 0.5
+    ribs = []
+    for a in (45, 135, 225, 315):
+        t = math.radians(a)
+        d = g["rp"] + rr - S["TILE_RIB"]
+        z0, z1 = g["z_out"], R0 - 0.6                      # no rib in the top 0.6 mm: a lead-in
+        ribs.append(Pos(d * math.cos(t), d * math.sin(t), (z0 + z1) / 2) * Cylinder(rr, z1 - z0))
+    return tile_plane() * union(ribs)
+
+
+def tile_zone():
+    g = tile_geo()
+    return cone_patch(SPoint(0, 0).buffer(g["rp"] + S["TILE_RIM_W"] + 2.2, 64), S["TILE_THETA"], 0.0, R0 - 0.01, R + 1)
+
+
+def tile_rim():
+    g = tile_geo()
+    ring_ = SPoint(0, 0).buffer(g["rp"] + 0.2 + S["TILE_RIM_W"], 64).difference(SPoint(0, 0).buffer(g["rp"] + 0.2, 64))
+    return relief(ring_, S["TILE_THETA"], 0.0, R)
+
+
+def _text_geom(text, height, letter_ref):
+    glyphs, width = hebrew.shape_text(text, S["TILE_FONT"], height, letter_ref=letter_ref)
+    geom = unary_union([gl["geom"] for gl in glyphs])
+    b = geom.bounds
+    return affinity.translate(geom, -(b[0] + b[2]) / 2, -(b[1] + b[3]) / 2)
+
+
+def team_tile(i):
+    """Tile i (0-based), in print position: face up, bottom on the bed.
+    Tan disc with a gold Hebrew numeral, a small Roman numeral under it and a thin ring."""
+    g = tile_geo()
+    heb, rom = S["TILE_LABELS"][i]
+    r = S["TILE_D"] / 2
+    z_bot = g["z_out"] + S["TILE_GAP"]
+    body = (Pos(0, 0, (z_bot + g["face"] + 2) / 2) * Cylinder(r, g["face"] + 2 - z_bot)) & Sphere(g["face"])
+    kw, kd = S["TILE_KEY"]
+    body = body + ((Pos(0, -(r + (kd - 0.3) / 2 - 0.2), (z_bot + g["face"]) / 2) *
+                    Box(kw - 0.4, kd - 0.3 + 0.4, g["face"] - z_bot)) & Sphere(g["face"] - 0.5))
+    art = [affinity.translate(_text_geom(heb, S["TILE_LABEL_H"], "ר"), 0, 2.2),
+           affinity.translate(_text_geom(rom, S["TILE_ROMAN_H"], "I"), 0, -7.2),
+           SPoint(0, 0).buffer(r - 0.9, 64).difference(SPoint(0, 0).buffer(r - 1.7, 64))]
+    art = unary_union(art)
+    # the art, raised 0.8 mm over the domed face (theta -90, lat 90 = looking down +z here)
+    gold = cone_patch(art, -90.0, 90.0, g["face"] - 0.3, g["face"] + 0.8)
+    body = body - gold
+    return {"tan": Pos(0, 0, -z_bot) * body, "gold": Pos(0, 0, -z_bot) * gold}
+
+
 # ---- medallion seat (NFC reader behind a well on the lower front) --------------------------
 def nfc_plane():
     n, e, _ = frame(S["NFC_SEAT_THETA"], S["NFC_SEAT_LAT"])
@@ -1302,7 +1453,11 @@ def components():
     bl_, bw_, bh_ = S["PWR_SW_BODY"]
     c["pwr_switch"] = pwr_switch_plane() * Box(bl_, bw_, bh_)
     nl, nw, nh = S["NFC"]
-    if S["NFC_SEAT"]:
+    if S["TILE"]:
+        g = tile_geo()
+        c["nfc"] = tile_plane() * Pos(0, g["yc"], g["df"] - nh / 2) * Box(nl, nw, nh)
+        c["led_strip"] = c["led_strip"] - tile_window()
+    elif S["NFC_SEAT"]:
         c["nfc"] = nfc_plane() * Pos(0, 0, nfc_board_d() - nh / 2) * Box(nl, nw, nh)
     else:
         c["nfc"] = Pos(0, 0, S["Z_BASECAP"] + nh / 2 + 0.3) * Box(nl, nw, nh)
@@ -1385,3 +1540,9 @@ if __name__ == "__main__":
         print(f"{name:13s} " + "  ".join(f"{c}={s.volume/1000:6.1f}cm3 ok={s.is_valid}" for c, s in b.items())
               + f"  {time.time()-t0:5.1f}s", flush=True)
         export_part(name, b, out)
+    # team tiles (160 mm ball): out/tiles/tile_01.3mf ... one per ball, plus a spare
+    if S["TILE"] and (not only or "tiles" in only):
+        (out / "tiles").mkdir(exist_ok=True)
+        for i in range(len(S["TILE_LABELS"])):
+            export_part(f"tile_{i + 1:02d}", team_tile(i), out / "tiles")
+        print(f"tiles         {len(S['TILE_LABELS'])} exported to {out / 'tiles'}", flush=True)
