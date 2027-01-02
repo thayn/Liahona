@@ -1,0 +1,2 @@
+# keep line endings stable on Windows so small files don't show as changed
+*.txt text eol=lf
